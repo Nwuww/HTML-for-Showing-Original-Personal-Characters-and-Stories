@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>档案终端</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <!-- 背景网格矩阵（正交线，带高斯模糊与径向压暗） -->
+    <div class="background-grid" id="backgroundGrid"></div>
+    <div class="background-grid-vignette"></div>
+
+    <!-- 光点容器（上升粒子） -->
+    <div class="light-dots-container" id="lightDotsContainer"></div>
+
+    <!-- 鼠标视差容器 -->
+    <div class="parallax-container">
+        <div class="windows-container">
+
+            <!-- ===== 目录窗口 ===== -->
+            <div class="directory-window">
+                <div class="directory-content">
+                    <div class="directory-header">
+                        <div class="directory-icon">
+                            <svg viewBox="0 0 24 20" width="22" height="18" fill="none" stroke="currentColor"
+                                stroke-width="1.4">
+                                <path d="M2 5 L9 5 L11 7.5 L22 7.5 L22 18 L2 18 Z" />
+                            </svg>
+                        </div>
+                        <div class="directory-title">档案目录</div>
+                    </div>
+
+                    <!-- ===== 目录树：留空 =====
+                         在此处添加 .file-item 或 .folder-item 即可，
+                         例如：
+                         <li class="file-item" data-content="page-1"
+                             data-subtitle="第一页的副标题"
+                             onclick="selectFile(this)">
+                             <div class="file-icon"></div>
+                             <span>第一页</span>
+                         </li>
+                    -->
+                    <ul class="folder-tree" id="directory-scrollbar"></ul>
+                </div>
+            </div>
+
+            <!-- ===== 内容窗口 ===== -->
+            <div class="content-window">
+                <div class="window-header">
+                    <div class="window-title">档案终端</div>
+                    <div class="window-controls">
+                        <button class="window-btn minimize" aria-label="最小化">—</button>
+                        <button class="window-btn maximize" aria-label="最大化">□</button>
+                        <button class="window-btn close" aria-label="关闭">×</button>
+                    </div>
+                </div>
+
+                <div class="content-area">
+                    <div class="content-header">
+                        <h1 class="content-title">未选择文件</h1>
+                        <p class="content-subtitle swap-sub-in">请从左侧目录中选择一项</p>
+                    </div>
+
+                    <div class="content-body fi-locked" id="main-content"></div>
+                </div>
+            </div>
+
+        </div><!-- /windows-container -->
+    </div><!-- /parallax-container -->
+
+    <!-- ===== 隐藏模板区：留空 =====
+         每个文件的内容模板写在这里，id 必须为 ${data-content}-content，
+         例如：
+         <div id="page-1-content">
+             <div class="content-section">
+                 <h2 class="section-title">[ 01 ] 标题</h2>
+                 <p>正文内容……</p>
+             </div>
+         </div>
+    -->
+    <div id="other-contents" style="display:none;"></div>
+
+    <!-- ===== 脚本 ===== -->
+    <script src="script.js"></script>
+</body>
+
+</html>

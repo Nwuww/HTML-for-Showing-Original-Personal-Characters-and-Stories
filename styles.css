@@ -1,0 +1,2332 @@
+/* ============================================================
+   档案终端 · 说明书版
+   布局：横向锁定，左右并排（类 Windows 文件资源管理器）
+   配色：黑色 / 藏青 / 低不透明度浅蓝 / 纯白（深色为主）
+   字体：无衬线黑体
+   窗口：圆角风格，内容区宽松留白
+   图标：线性 SVG 描边
+   ============================================================ */
+
+/* ====== 设计令牌 ====== */
+:root {
+    --ink: #FFFFFF;
+    --ink-dim: rgba(255, 255, 255, 0.74);
+    --ink-faint: rgba(255, 255, 255, 0.40);
+    --paper: #0A0E17;
+    --steel: #111827;
+    --steel-2: #1B2433;
+    --line: rgba(255, 255, 255, 0.12);
+    --line-strong: rgba(255, 255, 255, 0.26);
+    --haze: rgba(255, 255, 255, 0.06);
+    --haze-2: rgba(255, 255, 255, 0.10);
+    --blueprint: #3B5BDB;
+    --blueprint-soft: rgba(59, 91, 219, 0.55);
+    --blueprint-haze: rgba(59, 91, 219, 0.14);
+    --accent: #8BB0FF;
+    --accent-haze: rgba(139, 176, 255, 0.12);
+
+    /* ascii-glitch 故障色（低透明度 RGB 分离，贴合藏青主题） */
+    --glitch-cyan: rgba(97, 218, 255, 0.55);
+    --glitch-mag: rgba(255, 72, 128, 0.50);
+
+    --font: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB",
+        "WenQuanYi Micro Hei", "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", "JetBrains Mono", "Fira Code", Consolas,
+        "Courier New", monospace;
+
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+}
+
+/* ====== 基础样式 ====== */
+*,
+*::before,
+*::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    font-family: var(--font);
+    background: var(--paper);
+    color: var(--ink-dim);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+    overflow: hidden;
+    perspective: 1400px;
+    position: relative;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+    background: var(--blueprint);
+    color: var(--ink);
+}
+
+/* ====== 横屏锁定 ======
+   【竖屏适配改动】原先竖屏直接用遮罩拦截并要求转横屏。
+   现在竖屏改为「抽屉式目录 + 全屏内容」的独立交互，
+   拦截层仅保留给「又窄又矮」的极端视口（如横屏手机高度 < 430px）。
+   竖屏的完整样式见文件末尾「竖屏适配 · 抽屉目录」一节。 */
+@media (orientation: portrait) and (max-height: 430px) {
+    body::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: rgba(10, 14, 23, 0.95);
+    }
+
+    body::after {
+        content: '当前视口过小';
+        position: fixed;
+        inset: 0;
+        z-index: 100000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--ink);
+        letter-spacing: 2px;
+    }
+
+    .parallax-container,
+    .background-grid,
+    .light-dots-container {
+        display: none !important;
+    }
+}
+
+/* ====== 背景网格 ====== */
+.background-grid {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 300vw;
+    height: 300vh;
+    z-index: -2;
+    background-color: var(--paper);
+    background-image:
+        linear-gradient(rgba(255, 255, 255, 0.18) 3px, transparent 3px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.18) 3px, transparent 3px);
+    background-size: 88px 88px;
+    transform-origin: center center;
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translate(-100vw, -100vh);
+    /* 网格层高斯模糊：中心清晰、越靠边缘越模糊，形成景深感 */
+    -webkit-backdrop-filter: blur(0.6px);
+    backdrop-filter: blur(0.6px);
+    filter: blur(0.4px);
+}
+
+.background-grid::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center,
+            transparent 0%,
+            transparent 30%,
+            rgba(10, 14, 23, 0.5) 72%,
+            rgba(10, 14, 23, 0.92) 100%);
+}
+
+/* 边缘遮罩层，叠加模糊让四周比中心更朦胧 */
+.background-grid-vignette {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(2.4px);
+    backdrop-filter: blur(2.4px);
+    mask-image: radial-gradient(ellipse at center,
+            transparent 38%,
+            rgba(0, 0, 0, 0.55) 72%,
+            rgba(0, 0, 0, 0.9) 100%);
+    -webkit-mask-image: radial-gradient(ellipse at center,
+            transparent 38%,
+            rgba(0, 0, 0, 0.55) 72%,
+            rgba(0, 0, 0, 0.9) 100%);
+}
+
+/* ====== 光点（慢速上升粒子） ====== */
+.light-dots-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.light-dot {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.85);
+    opacity: 0;
+    will-change: transform, opacity;
+    border-radius: 50%;
+}
+
+.light-dot::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    width: 1px;
+    height: 14px;
+    transform: translateX(-50%);
+    background: linear-gradient(to bottom,
+            rgba(139, 176, 255, 0.30),
+            transparent);
+}
+
+/* ====== 鼠标视差容器 ====== */
+/* 倾斜（rotateY / rotateX）由 script.js 以 SineInOut 缓动逐帧写入：
+   鼠标轨迹延迟 0.2s 跟随；鼠标移出屏幕或静置 >5s 时缓慢回正。
+   因此这里不能再挂 transition，否则会与 JS 逐帧写入叠加产生二次延迟。 */
+.parallax-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    will-change: transform;
+}
+
+/* ====== 主容器 ====== */
+.windows-container {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 18px;
+    width: 100%;
+    max-width: 1600px;
+    height: 82vh;
+    max-height: 860px;
+    margin: 0 auto;
+    position: relative;
+    z-index: 1;
+    perspective: 1400px;
+}
+
+/* ====== 目录窗口 ====== */
+.directory-window {
+    flex: 0 0 320px;
+    width: 320px;
+    height: 100%;
+    background: var(--steel);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow:
+        0 0 0 1px var(--line),
+        0 24px 70px rgba(0, 0, 0, 0.55);
+    transform: rotateY(15deg);
+    transform-origin: left center;
+    align-self: stretch;
+}
+
+.directory-content {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--steel);
+    border-radius: var(--radius-lg);
+}
+
+.directory-header {
+    display: flex;
+    align-items: center;
+    padding: 20px 20px 16px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--steel-2);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    flex-shrink: 0;
+}
+
+.directory-icon {
+    width: 22px;
+    height: 18px;
+    margin-right: 11px;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.directory-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: 2px;
+}
+
+.directory-title::after {
+    content: ' / INDEX';
+    color: var(--ink-faint);
+    font-weight: 400;
+    letter-spacing: 1px;
+}
+
+/* ====== 文件夹树 ====== */
+.folder-tree {
+    list-style: none;
+    padding: 14px 10px;
+    overflow-y: auto;
+    flex: 1;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.folder-tree::-webkit-scrollbar {
+    width: 6px;
+}
+
+.folder-tree::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.folder-tree::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 3px;
+}
+
+.folder-tree.fade-scrollbar::-webkit-scrollbar-thumb {
+    opacity: 0.25;
+}
+
+.folder-item {
+    margin-bottom: 2px;
+}
+
+.folder-toggle {
+    display: flex;
+    align-items: center;
+    padding: 8px 11px;
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: background 0.18s ease, color 0.18s ease;
+    color: var(--ink-dim);
+    user-select: none;
+}
+
+.folder-toggle:hover {
+    background: var(--haze);
+    color: var(--ink);
+}
+
+.folder-toggle.active {
+    background: var(--blueprint-haze);
+    color: var(--ink);
+}
+
+.folder-toggle.active .folder-name {
+    color: var(--accent);
+}
+
+.folder-icon-small {
+    width: 15px;
+    height: 12px;
+    margin-right: 10px;
+    flex-shrink: 0;
+    color: var(--ink-faint);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.folder-icon-small svg {
+    width: 15px;
+    height: 12px;
+    stroke: currentColor;
+}
+
+.folder-toggle:hover .folder-icon-small,
+.folder-toggle.active .folder-icon-small {
+    color: var(--accent);
+}
+
+.folder-name {
+    font-size: 13.5px;
+    flex-grow: 1;
+    letter-spacing: 0.3px;
+}
+
+.folder-arrow {
+    font-size: 9px;
+    color: var(--ink-faint);
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    margin-left: 6px;
+}
+
+.folder-arrow.expanded {
+    transform: rotate(90deg);
+}
+
+.folder-toggle.active .folder-arrow {
+    color: var(--accent);
+}
+
+/* ====== 子文件夹展开 / 收起 ====== */
+.subfolders {
+    list-style: none;
+    margin-left: 22px;
+    margin-top: 0;
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    border-left: 1px solid var(--line);
+    padding-left: 8px;
+    border-radius: 0 0 0 var(--radius-sm);
+}
+
+.subfolders.expanded {
+    max-height: 1400px;
+    opacity: 1;
+    transition:
+        max-height 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.subfolders:not(.expanded) {
+    transition:
+        max-height 0.46s cubic-bezier(0.4, 0, 0.6, 1),
+        opacity 0.24s cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+.subfolders>.file-item {
+    opacity: 0;
+    transform: translateY(-6px);
+    transition:
+        opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc((var(--total, 1) - 1 - var(--idx, 0)) * 0.03s + 0.04s);
+}
+
+.subfolders.expanded>.file-item {
+    opacity: 1;
+    transform: translateY(0);
+    transition-delay: calc(var(--idx, 0) * 0.03s + 0.05s);
+}
+
+/* ====== 文件项 ====== */
+.file-item {
+    display: flex;
+    align-items: center;
+    padding: 7px 11px 7px 32px;
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: background 0.16s ease, color 0.16s ease;
+    color: var(--ink-dim);
+    font-size: 13.5px;
+    position: relative;
+    user-select: none;
+}
+
+.file-item:hover {
+    background: var(--haze);
+    color: var(--ink);
+}
+
+.file-item.active {
+    background: var(--blueprint-haze);
+    color: var(--ink);
+}
+
+.file-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--accent);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.file-item.active .file-icon {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.file-item.active span {
+    color: var(--ink);
+}
+
+.file-icon {
+    width: 11px;
+    height: 14px;
+    margin-right: 10px;
+    background: transparent;
+    border: 1px solid var(--ink-faint);
+    border-radius: 2px;
+    position: relative;
+    flex-shrink: 0;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.file-item:hover .file-icon {
+    border-color: var(--ink-dim);
+}
+
+.file-icon::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 4px;
+    height: 4px;
+    background: var(--steel);
+    border-left: 1px solid var(--ink-faint);
+    border-bottom: 1px solid var(--ink-faint);
+}
+
+.file-item:hover .file-icon::before {
+    border-color: var(--ink-dim);
+}
+
+/* ====== 内容窗口 ====== */
+.content-window {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 100%;
+    background: var(--steel);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow:
+        0 0 0 1px var(--line),
+        0 24px 70px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+}
+
+.window-header {
+    background: var(--steel-2);
+    height: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 0 14px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.window-title {
+    font-size: 11px;
+    color: var(--ink-faint);
+    font-weight: 600;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+}
+
+.window-controls {
+    display: flex;
+    height: 30px;
+}
+
+.window-btn {
+    width: 42px;
+    height: 30px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-faint);
+    background: transparent;
+    border: none;
+    border-left: none;
+    border-radius: 0;
+    font-family: var(--font);
+    line-height: 1;
+    outline: none;
+}
+
+.window-btn:hover {
+    background: var(--haze-2);
+    color: var(--ink);
+}
+
+.window-btn.close:hover {
+    background: #E0434B;
+    color: var(--ink);
+}
+
+/* ====== 内容区 ====== */
+.content-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+    min-height: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.content-header {
+    padding: 20px 30px 14px 30px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    background: var(--steel);
+}
+
+.content-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 4px;
+    letter-spacing: 0.5px;
+    position: relative;
+    display: inline-block;
+    min-width: 1ch;
+}
+
+.content-subtitle {
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 0.4px;
+}
+
+/* ====== 标题切换动画（从右向左 · 锚点右中 + 阶段二左移）======
+   几何：矩形 position:absolute、top:0、left:0、width:W1、height:100%
+     （W1 = 目标标题文字渲染宽度，动态测量；height 撑满标题行高度）。
+     transform-origin: right center（锚点 1, 0.5）。
+   阶段一（0~250ms，QuadOut）：scaleX 从 0 → 1。
+     锚点在右中，scale 时左边缘向右伸长，右边缘固定不动，
+     矩形从「左边缘处 0 宽」一直伸长到「右边缘 = 标题右边缘」，覆盖整段标题。
+   切换点（250ms）：矩形完全覆盖瞬间，才把标题文字换成目标文件名。
+   阶段二（250~500ms，QuadOut）：translateX 与 scaleX 同时归位。
+     右边缘 = W1 - w1*eased = W1*(1-eased)，从标题右边缘线性左移到左边缘；
+     宽度 = w1*(1-eased)，同步收缩到 0。
+     视觉上就是「矩形在变短的同时整体向左移出标题行」。
+   全程只改 transform（translateX + scaleX），不改变 layout，也不动 left/top。 */
+
+/* 标题文字必须是定位上下文，矩形 absolute 定位才能相对它摆放 */
+.content-title {
+    position: relative;
+}
+
+/* 动画进行中抬高标题区 z 轴，避免矩形被副标题或外框压住 */
+.content-title.swap-animating {
+    z-index: 2;
+}
+
+.swap-curtain {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    width: 100%;
+    background: var(--ink);
+    /* JS 会立即覆盖为 translateX(0) scaleX(0) 并指定 width */
+    transform: translateX(0) scaleX(0);
+    transform-origin: right center;
+    pointer-events: none;
+    will-change: transform;
+    z-index: 5;
+}
+
+/* 副标题基础态：位于右侧 16px 处，完全透明。
+   切换文件瞬间即处于此状态（class 被移除 .swap-sub-in），
+    transition 使它在 0.2s 内淡出并右移。 */
+/* 副标题淡出态：未带 .swap-sub-in 时即为淡出态（opacity:0）。
+   切文件的瞬间 JS 移除 .swap-sub-in，元素回退到此规则，0.2s 内淡出。
+   此时文字仍是「当前文件的副标题」，0.25s 后才被替换为目标的副标题。 */
+.content-subtitle:not(.swap-sub-in) {
+    opacity: 0;
+    will-change: transform, opacity;
+    transition:
+        transform 0.2s cubic-bezier(0.25, 0.46, 0.45, 1),
+        opacity 0.2s cubic-bezier(0.25, 0.46, 0.45, 1);
+}
+
+/* 入场态：0.25s 后由 JS 添加 .swap-sub-in，文字已在上一刻替换为目标的副标题。
+   从右侧 16px 处向左滑入到原位并淡显，历时 0.25s，
+   与标题动画后半段同步开始。 */
+/* 副标题淡出态：未带 .swap-sub-in 时即为淡出态。
+   切文件的瞬间 JS 移除 .swap-sub-in，元素回退到此规则，0.2s 内淡出。
+   此时文字仍是「当前文件的副标题」，0.25s 后才被替换为目标的副标题。 */
+.content-subtitle:not(.swap-sub-in) {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+    will-change: transform, opacity;
+    transition:
+        transform 0.2s cubic-bezier(0.25, 0.46, 0.45, 1),
+        opacity 0.2s cubic-bezier(0.25, 0.46, 0.45, 1);
+}
+
+/* 入场态：0.25s 后由 JS 添加 .swap-sub-in，文字已在上一刻替换为目标的副标题。
+   从右侧 16px 处向左滑入到原位并淡显，历时 0.25s，
+   与标题动画后半段同步开始。 */
+.content-subtitle.swap-sub-in {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition:
+        transform 0.25s cubic-bezier(0.25, 0.46, 0.45, 1),
+        opacity 0.25s cubic-bezier(0.25, 0.46, 0.45, 1);
+}
+
+/* ====== 内容区标题（h1/h2/h3）滚动淡入 ======
+   这些标题属于「内容区标题文字」，滚动进入显示区时与其他元素一起逐条淡入，
+   与顶部文件名字体标题（.content-title）的切换动画无关。 */
+.content-section>h1,
+.content-section>h2,
+.content-section>h3 {
+    will-change: opacity, transform;
+}
+
+.content-body.fi-released .content-section>h1.fi-line,
+.content-body.fi-released .content-section>h2.fi-line,
+.content-body.fi-released .content-section>h3.fi-line {
+    transition:
+        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--fi, 0) * 0.03s);
+}
+
+/* ====== 标题动画淡入锁定 ======
+   切换流程（0.2s 淡出 → 换内容 → 标题动画 0.5s → 逐元素淡入）：
+     ① 点击文件：内容体从 .fi-released 切到 .fi-locked。
+        fi-locked 带 0.2s opacity 过渡，于是当前内容在 0.2s 内整体淡出；
+        同时其子元素也带 0.2s 过渡并回到 opacity:0 + translateY(12px)，
+        保证整块一起隐去，不会出现「文字先消失、卡片后消失」的分层感。
+     ② 0.2s 后 JS 才替换内容并启动标题动画，此时屏幕已全黑，看不到换页。
+     ③ 标题动画结束：切回 .fi-released，元素获得过渡，进入视口的逐个加 .fi-in 淡入。
+   LOG 行同样受控于此，保证逐行淡入在标题动画之后触发。 */
+.content-body.fi-locked {
+    opacity: 0;
+    transition: opacity 0.18s cubic-bezier(0.25, 0.46, 0.45, 1);
+}
+
+.content-body.fi-released {
+    opacity: 1;
+}
+
+/* 锁定态：子元素回到初始位并参与 0.18s 淡出，无 staggered 延迟，
+   保证与内容体同步消失，避免分层。 */
+.content-body.fi-locked .fi-line,
+.content-body.fi-locked .log-line,
+.content-body.fi-locked .content-section {
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+        opacity 0.18s cubic-bezier(0.25, 0.46, 0.45, 1),
+        transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 1);
+    transition-delay: 0s;
+}
+
+.content-body {
+    line-height: 1.85;
+    overflow-y: auto;
+    padding: 8px 30px 30px 30px;
+    flex: 1;
+    min-height: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.content-body::-webkit-scrollbar {
+    width: 8px;
+}
+
+.content-body::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.content-body::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 4px;
+}
+
+.content-body.fade-scrollbar::-webkit-scrollbar-thumb {
+    opacity: 0.25;
+}
+
+/* ====== 通用组件 ====== */
+.content-section {
+    margin-bottom: 44px;
+    padding-top: 38px;
+}
+
+.section-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 20px;
+    padding-left: 14px;
+    border-left: 2px solid var(--accent);
+    letter-spacing: 1px;
+}
+
+p {
+    margin: 14px 0;
+    color: var(--ink-dim);
+    font-size: 14.5px;
+}
+
+strong {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+code {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--haze-2);
+    color: var(--accent);
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+
+/* 代码块 */
+.code-block {
+    margin: 20px 0;
+    background: var(--steel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    position: relative;
+    overflow-x: auto;
+}
+
+.code-block::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--blueprint);
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.code-block code {
+    display: block;
+    padding: 20px 22px 20px 24px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: var(--ink-dim);
+    white-space: pre;
+    line-height: 1.75;
+}
+
+/* 注意提示 */
+.warning-box {
+    margin: 20px 0;
+    padding: 16px 20px;
+    background: var(--blueprint-haze);
+    border: 1px solid var(--blueprint-soft);
+    border-left: 3px solid var(--blueprint);
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    color: var(--ink-dim);
+}
+
+.tip {
+    font-size: 13.5px;
+    color: var(--accent);
+    padding-left: 14px;
+    border-left: 2px solid var(--blueprint-soft);
+}
+
+/* 有序列表 */
+.manual-list {
+    padding-left: 26px;
+    margin: 16px 0;
+}
+
+.manual-list li {
+    margin: 12px 0;
+    color: var(--ink-dim);
+    font-size: 14.5px;
+    padding-left: 8px;
+}
+
+.manual-list li::marker {
+    color: var(--blueprint);
+    font-weight: 600;
+}
+
+/* 信息卡网格 —— 独立卡片，不做整片合并
+   说明：原版用 gap:0 + 父级 border + 子项 nth-child 抹边拼成整片面板，
+   在卡片数不能排满一行时末行会被拉伸、右下角漏边，出现空白缺口。
+   现改为每张卡片独立描边 + 间距分栏，1/3/5 张均能对齐无缺口。 */
+.info-grid {
+    display: grid;
+    /* 下限 300px：窄屏自然退化为单列，避免挤成两列窄条 */
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 14px;
+    margin: 22px 0;
+}
+
+.info-item {
+    --card-accent: var(--blueprint);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 18px 20px 18px 22px;
+    background: linear-gradient(180deg,
+            rgba(255, 255, 255, 0.022) 0%,
+            rgba(255, 255, 255, 0) 100%), var(--steel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    /* 左侧竖向色条：档案标签的视觉锚点 */
+    box-shadow:
+        inset 2px 0 0 0 var(--card-accent),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.03);
+    transition: border-color .2s ease, transform .2s ease,
+        box-shadow .2s ease;
+}
+
+.info-item:hover {
+    border-color: var(--card-accent);
+    transform: translateY(-2px);
+    box-shadow:
+        inset 2px 0 0 0 var(--card-accent),
+        0 6px 18px -10px rgba(0, 0, 0, 0.45);
+}
+
+/* 标签行：左侧圆点 + 大写字母间距，强化档案字段感 */
+.info-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+}
+
+.info-label::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    background: var(--card-accent);
+    border-radius: 50%;
+    flex: none;
+}
+
+.info-value {
+    font-size: 14.5px;
+    color: var(--ink);
+    line-height: 1.62;
+}
+
+/* 单张占满整行时限制最大宽度，避免 value 文本被拉成稀疏长行 */
+.info-grid:has(> .info-item:only-child)>.info-item {
+    max-width: 720px;
+}
+
+/* 兼容旧模板：若卡片内嵌 code，沿用全局等宽样式 */
+.info-value code {
+    font-size: 0.9em;
+}
+
+/* 数据表格 */
+.manual-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.manual-table th {
+    text-align: left;
+    padding: 12px 16px;
+    background: var(--blueprint-haze);
+    color: var(--accent);
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+}
+
+.manual-table td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-dim);
+    vertical-align: top;
+}
+
+.manual-table tr:last-child td {
+    border-bottom: none;
+}
+
+.manual-table tr:hover td {
+    background: var(--haze);
+}
+
+/* ====== MD 预览 ====== */
+.md-preview {
+    padding: 4px 0;
+}
+
+.md-preview h1 {
+    font-size: 21.5px;
+    color: var(--ink);
+    margin: 24px 0 14px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    letter-spacing: 0.5px;
+}
+
+.md-preview h2 {
+    font-size: 17px;
+    color: var(--accent);
+    margin: 22px 0 12px;
+    letter-spacing: 0.5px;
+}
+
+.md-preview h3 {
+    font-size: 15.5px;
+    color: var(--ink);
+    margin: 18px 0 10px;
+}
+
+.md-preview p {
+    margin: 12px 0;
+    line-height: 1.85;
+}
+
+.md-preview ul,
+.md-preview ol {
+    padding-left: 24px;
+    margin: 12px 0;
+}
+
+.md-preview li {
+    margin: 7px 0;
+    color: var(--ink-dim);
+}
+
+.md-preview blockquote {
+    border-left: 2px solid var(--blueprint);
+    margin: 16px 0;
+    padding: 10px 18px;
+    background: var(--haze);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    color: var(--ink-dim);
+}
+
+.md-preview blockquote p {
+    margin: 5px 0;
+}
+
+.md-preview code {
+    background: var(--haze-2);
+    color: var(--accent);
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+
+.md-preview pre {
+    background: var(--steel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+    margin: 16px 0;
+    overflow-x: auto;
+}
+
+.md-preview pre code {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    color: var(--ink-dim);
+}
+
+.md-preview hr {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 22px 0;
+}
+
+.md-preview strong {
+    color: var(--ink);
+}
+
+.md-preview em {
+    color: var(--accent);
+}
+
+.md-preview table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 18px 0;
+    font-size: 13.5px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.md-preview th {
+    text-align: left;
+    padding: 10px 14px;
+    background: var(--blueprint-haze);
+    color: var(--accent);
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+}
+
+.md-preview td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-dim);
+}
+
+.md-preview tr:last-child td {
+    border-bottom: none;
+}
+
+/* ====== LOG 对话 ====== */
+.log-container {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--steel);
+}
+
+.log-line {
+    display: flex;
+    padding: 9px 16px;
+    align-items: baseline;
+    gap: 14px;
+    font-size: 14px;
+    line-height: 1.75;
+    border-radius: var(--radius-sm);
+}
+
+/* 【修复】交替底色：白色 20% 不透明度 与 纯透明 交替。
+   原值白 2% / 藏青 10% 过淡且贴近容器底色，肉眼几乎分辨不出交替。 */
+.log-line.log-bg-0 {
+    background: transparent;
+}
+
+.log-line.log-bg-1 {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.log-line.log-system {
+    justify-content: center;
+    padding: 11px 16px;
+    background: transparent;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+}
+
+/* ====== 系统提示（data-speaker="系统" 渲染为 <div class="log-sys">）======
+   JS 的 renderLog 会把系统行整体替换为 .log-sys：
+   · 文字居中
+   · 字号比普通 .log-line（14px）减 1 → 13px
+   · 不透明度 80%
+   不参与 log-bg-0 / log-bg-1 的深浅交替。 */
+.log-sys {
+    display: block;
+    padding: 9px 16px;
+    font-size: 13px;
+    line-height: 1.75;
+    text-align: center;
+    opacity: 0.8;
+    border-radius: var(--radius-sm);
+}
+
+.log-sys .log-system-text,
+.log-sys>*:only-child {
+    display: inline;
+    text-align: inherit;
+}
+
+/* 沿用 log 行的入场节奏：与 .log-line 共用 --li 编号 */
+.content-body.fi-locked .log-sys {
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+        opacity 0.18s cubic-bezier(0.25, 0.46, 0.45, 1),
+        transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 1);
+    transition-delay: 0s;
+}
+
+.content-body.fi-released .log-container>.log-sys {
+    transition:
+        opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--li, 0) * 0.06s);
+}
+
+.log-line.log-system:first-child {
+    border-top: none;
+}
+
+.log-system-text {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-faint);
+    letter-spacing: 1px;
+    flex: 1 1 auto;
+    width: 100%;
+    margin: 0 auto;
+    text-align: center;
+}
+
+.log-speaker {
+    flex-shrink: 0;
+    width: 88px;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 13.5px;
+    letter-spacing: 0.4px;
+}
+
+.log-text {
+    color: var(--ink-dim);
+    flex: 1;
+}
+
+/* ====== 时间线 ====== */
+.timeline {
+    position: relative;
+    padding-left: 28px;
+    margin: 20px 0;
+}
+
+.timeline::before {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 8px;
+    bottom: 8px;
+    width: 1px;
+    background: var(--line);
+}
+
+.timeline-item {
+    position: relative;
+    padding: 12px 0 12px 4px;
+}
+
+.timeline-item::before {
+    content: '';
+    position: absolute;
+    left: -25px;
+    top: 18px;
+    width: 9px;
+    height: 9px;
+    background: var(--paper);
+    border: 1.5px solid var(--accent);
+    border-radius: 50%;
+}
+
+.timeline-item .time-label {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--blueprint-soft);
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+}
+
+.timeline-item .time-title {
+    font-size: 14.5px;
+    color: var(--ink);
+    font-weight: 600;
+    margin-bottom: 5px;
+}
+
+.timeline-item .time-desc {
+    font-size: 13.5px;
+    color: var(--ink-dim);
+}
+
+/* ====== 内容整体淡入（容器级）======
+   旧方案给每个 p / li / log-line 单独挂 IntersectionObserver 并拆字符成
+   <span>，长文件首屏会因批量回调 + 逐字符 reflow 明显卡顿。
+   新方案只让 .content-body 一层做 opacity + transform 进场，
+   滚动过程中内容默认可见，不再逐行等待回调。
+   JS 在标题动画结束后给容器加 .entered 触发过渡。 */
+.content-body {
+    opacity: 0;
+    transform: translateY(10px);
+    transition:
+        opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+}
+
+.content-body.entered {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* 减弱动画偏好：直接显示，不占用过渡帧 */
+@media (prefers-reduced-motion: reduce) {
+    .content-body {
+        opacity: 1;
+        transform: none;
+        transition: none;
+        will-change: auto;
+    }
+}
+
+/* ====== 逐元素淡入（保留兼容，不再启用）======
+   默认 opacity:0；标题动画结束后 content-body 加 .fi-released 才执行淡入，
+   从而保证标题切换动画结束后再逐元素入场。
+   现改为容器级整体进场，以下规则仅作为遗留样式保留，不再产生动画效果。 */
+.fi-line {
+    opacity: 0;
+    transform: translateY(12px);
+    transition: none;
+    transition-delay: 0s;
+}
+
+.content-body.fi-released .fi-line {
+    transition:
+        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--fi, 0) * 0.03s);
+}
+
+/* 标题动画结束前，LOG 行与字符也不入场 */
+.content-body.fi-released .log-container>.log-line {
+    transition:
+        opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--li, 0) * 0.06s);
+}
+
+.content-body.fi-released .fi-char {
+    transition: opacity 0.24s ease;
+    transition-delay: calc(var(--fc, 0) * 0.008s);
+}
+
+.fi-line.fi-in {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.fi-char {
+    opacity: 0;
+    display: inline-block;
+    transition: opacity 0.24s ease;
+    transition-delay: calc(var(--fc, 0) * 0.008s);
+}
+
+.fi-char.fi-in {
+    opacity: 1;
+}
+
+/* ====== 特效：故障遮挡 ====== */
+.obfuscate-text {
+    position: relative;
+    cursor: help;
+}
+
+.obfuscate-text::after {
+    content: attr(data-text);
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: var(--ink);
+    background: var(--steel);
+    padding: 0 3px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    font-family: var(--mono);
+}
+
+/* ====== 特效：颤抖 ====== */
+.text-shake {
+    display: inline-block;
+    animation: shake 1.6s infinite;
+    color: var(--accent);
+}
+
+@keyframes shake {
+
+    0%,
+    92%,
+    100% {
+        transform: translate(0, 0);
+    }
+
+    93% {
+        transform: translate(-0.8px, 0.6px);
+    }
+
+    95% {
+        transform: translate(0.8px, -0.6px);
+    }
+
+    97% {
+        transform: translate(-0.6px, -0.4px);
+    }
+}
+
+/* ============================================================
+   行内故障标签 <ascii-glitch>
+   行为：按字符拆 span，逐字符随机替换 ASCII，低概率触发
+   clip-path / translate / skewX / text-shadow 的抽帧动画。
+   视觉约束：幅度小、低透明度阴影、不放大字号、不加背景块。
+   ============================================================ */
+
+/* 标签本身保持行内，不破坏排版。
+   内部强制等宽字体：这是「后续文本不抽搐」的根本保障——
+   等宽字体下每个字形宽度严格相等，配合下方 width:1ch 锁宽，
+   无论跳成哪个 ASCII 字符，盒宽都恒定不变。 */
+ascii-glitch {
+    display: inline;
+    font-family: var(--mono);
+    font-size: inherit;
+    color: inherit;
+    line-height: inherit;
+}
+
+/* 每个字符独立成盒。
+   font:inherit 保证继承父级等宽字体，width:1ch 锁定占位宽度——
+   无论跳成 'W' 还是 'i'，盒宽恒等于父级 1 个字形宽度，
+   后续文本不会因字符宽度差异而左右抽搐。 */
+ascii-glitch>span {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+    vertical-align: baseline;
+    position: relative;
+    transform: translateZ(0);
+    will-change: transform, text-shadow, clip-path;
+}
+
+/* 抽帧动画（一次性硬切，不做平滑补间） */
+ascii-glitch>span.flick {
+    animation: flick 0.12s steps(2) 1;
+}
+
+@keyframes flick {
+    0% {
+        transform: translate(0, 0);
+        text-shadow: none;
+        clip-path: none;
+    }
+
+    30% {
+        transform: translate(-2px, 0);
+        text-shadow: 2px 0 var(--glitch-mag), -2px 0 var(--glitch-cyan);
+        clip-path: inset(0 0 55% 0);
+    }
+
+    60% {
+        transform: translate(3px, 0);
+        text-shadow: -2px 0 var(--glitch-mag), 2px 0 var(--glitch-cyan);
+        clip-path: inset(45% 0 20% 0);
+    }
+
+    100% {
+        transform: translate(0, 0);
+        text-shadow: none;
+        clip-path: none;
+    }
+}
+
+ascii-glitch>span.tear {
+    animation: tear 0.22s steps(3) 1;
+}
+
+@keyframes tear {
+    0% {
+        transform: translate(0, 0) skewX(0);
+        text-shadow: none;
+        clip-path: none;
+    }
+
+    20% {
+        transform: translate(-5px, 1px) skewX(12deg);
+        text-shadow: 3px 0 var(--glitch-mag), -3px 0 var(--glitch-cyan);
+        clip-path: inset(10% 0 60% 0);
+    }
+
+    45% {
+        transform: translate(6px, -2px) skewX(-14deg);
+        text-shadow: -3px 0 var(--glitch-mag), 3px 0 var(--glitch-cyan);
+        clip-path: inset(55% 0 15% 0);
+    }
+
+    70% {
+        transform: translate(-3px, 0);
+        clip-path: inset(30% 0 40% 0);
+    }
+
+    100% {
+        transform: translate(0, 0);
+        text-shadow: none;
+        clip-path: none;
+    }
+}
+
+/* 动画结束即清 will-change，避免合成层长期驻留 */
+ascii-glitch>span.flick:not(.flick),
+ascii-glitch>span.tear:not(.tear) {
+    will-change: auto;
+}
+
+/* 尊重系统级减弱动画设置：停止跳动与抽帧，并释放合成层 */
+@media (prefers-reduced-motion: reduce) {
+
+    ascii-glitch>span.flick,
+    ascii-glitch>span.tear {
+        animation: none !important;
+        will-change: auto;
+    }
+}
+
+/* ============================================================
+   演示页专属样式（仅 .ascii-demo 内生效，不影响原版其余排版）
+   ============================================================ */
+.ascii-demo h1 {
+    font-size: 22px;
+    margin-bottom: 40px;
+    color: var(--ink-dim);
+    font-weight: normal;
+}
+
+.ascii-demo .group {
+    margin-bottom: 50px;
+}
+
+.ascii-demo .label {
+    color: var(--ink-faint);
+    font-size: 13px;
+    margin-bottom: 8px;
+    letter-spacing: 1px;
+}
+
+/* ====== 小尺寸适配（保持横向优先） ====== */
+@media (max-width: 1100px) {
+    body {
+        padding: 16px;
+    }
+
+    .windows-container {
+        gap: 14px;
+    }
+
+    .directory-window {
+        flex-basis: 280px;
+        width: 280px;
+    }
+
+    .content-header,
+    .content-body {
+        padding-left: 36px;
+        padding-right: 36px;
+    }
+}
+
+@media (max-width: 860px) and (orientation: landscape) {
+
+    /* 窄视口且仍为横屏：只压缩目录宽度，保持左右并排 */
+    .windows-container {
+        gap: 12px;
+    }
+
+    .directory-window {
+        flex-basis: 250px;
+        width: 250px;
+    }
+
+    .content-header,
+    .content-body {
+        padding-left: 22px;
+        padding-right: 22px;
+    }
+}
+
+/* ============================================================
+   竖屏适配 · 抽屉式目录（手机 / 平板竖持）
+   ------------------------------------------------------------
+   设计要点（不采用「目录窗 + 内容窗上下堆叠」）：
+   1. 竖屏下 .directory-window 脱离文档流，变成从左侧滑入的二级抽屉
+      （同族概念：导航栏 / 分层推入），内容窗独占整屏。
+   2. 三层互斥表面：内容层（默认）→ 抽屉目录（左侧 86vw）→ 遮罩。
+      打开抽屉时内容层被推离并缩小、加暗，形成「二级窗口」纵深感。
+   3. 目录由 JS 自动注入 .nav-bar / .nav-fab / .nav-scrim，无需改 HTML。
+   4. 入口不止左上角：顶部☰、左下浮动「目录」大按钮（拇指区）、
+      左边缘右滑、任意位置右滑、双击标题。
+   5. 设备区分：body 上由 JS 加 .touch-device / .device-phone、
+      html 上加 .layout-drawer / .layout-side，样式可按形态微调。
+   6. 手机横屏（.touch-device 且 landscape）不走抽屉，沿用并排布局，
+      但 JS 已绑定全局滑动手势，后续可按需要扩展横屏交互。
+   ============================================================ */
+
+/* 触摸设备：命中区域放大、禁用长按菜单与双击缩放，点按更跟手 */
+html.touch-device body {
+    -webkit-tap-highlight-color: transparent;
+}
+
+html.touch-device .file-item,
+html.touch-device .folder-toggle,
+html.touch-device .nav-toggle,
+html.touch-device .window-btn {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+html.touch-device .folder-tree,
+html.touch-device #main-content {
+    touch-action: pan-y;
+}
+
+/* 标题即入口：整个标题区成为触摸目标（触摸设备下） */
+html.touch-device .title-tap-zone {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html.touch-device .title-tap-zone .content-title,
+html.touch-device .title-tap-zone .content-subtitle {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* 首次进入的提示脉冲：暗示「点标题可开目录」 */
+@keyframes titleHintPulse {
+    0% {
+        text-shadow: 0 0 0 rgba(139, 176, 255, 0);
+    }
+
+    35% {
+        text-shadow: 0 0 18px rgba(139, 176, 255, 0.75);
+    }
+
+    100% {
+        text-shadow: 0 0 0 rgba(139, 176, 255, 0);
+    }
+}
+
+html.touch-device .content-title.title-hint {
+    animation: titleHintPulse 1.1s ease-in-out 2;
+}
+
+@media (orientation: portrait) {
+
+    /* ---- 画布：竖屏取消 3D 倾斜，改为纵向滚动的整屏内容 ---- */
+    body {
+        display: block;
+        overflow: hidden;
+        padding: 0;
+        perspective: none;
+    }
+
+    .parallax-container {
+        display: block;
+        width: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        transform: none !important;
+        will-change: auto;
+    }
+
+    .windows-container {
+        flex-direction: row;
+        position: relative;
+        width: 100%;
+        height: 100dvh;
+        max-height: none;
+        margin: 0;
+        gap: 0;
+        padding: 0;
+        perspective: none;
+        overflow: hidden;
+        transform: translate3d(0, 0, 0) scale(1);
+        transition:
+            transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            filter 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 抽屉打开：内容层被推到右侧并缩小、压暗（二级窗口纵深） */
+    .windows-container.nav-open {
+        transform: translate3d(calc(var(--nav-w) * 0.42), 0, 0) scale(0.965);
+        filter: brightness(0.55);
+    }
+
+    /* ---- 目录窗 → 左侧抽屉 ---- */
+    .directory-window {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 60;
+        --nav-w: min(86vw, 360px);
+        width: var(--nav-w);
+        flex-basis: var(--nav-w);
+        height: 100dvh;
+        max-height: none;
+        border-radius: 0;
+        transform: translate3d(-102%, 0, 0);
+        transform-origin: left center;
+        box-shadow: none;
+        visibility: hidden;
+        transition:
+            transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0.46s;
+    }
+
+    /* 遮罩挂在抽屉内部，跟随抽屉一起位移，层级天然低于抽屉内容 */
+    .directory-window .nav-scrim {
+        position: absolute;
+        top: 0;
+        left: 100%;
+        width: 100vw;
+        height: 100%;
+        background: rgba(10, 14, 23, 0.6);
+        opacity: 0;
+        visibility: hidden;
+        transition:
+            opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0.46s;
+    }
+
+    .windows-container.nav-open .directory-window .nav-scrim {
+        opacity: 1;
+        visibility: visible;
+        transition:
+            opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0s;
+    }
+
+    .windows-container.nav-open .directory-window {
+        transform: translate3d(0, 0, 0);
+        visibility: visible;
+        box-shadow:
+            0 0 0 1px var(--line),
+            24px 0 70px rgba(0, 0, 0, 0.6);
+        transition:
+            transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0s;
+    }
+
+    .directory-content {
+        border-radius: 0;
+        padding-top: env(safe-area-inset-top);
+    }
+
+    .directory-header {
+        border-radius: 0;
+        padding: 16px 16px 12px;
+    }
+
+    .folder-tree {
+        padding: 12px 8px calc(28px + env(safe-area-inset-bottom));
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+    }
+
+    /* 抽屉内条目加大命中区域，适配手指 */
+    .folder-toggle,
+    .file-item {
+        padding-top: 11px;
+        padding-bottom: 11px;
+        font-size: 14px;
+    }
+
+    .file-item {
+        padding-left: 34px;
+    }
+
+    /* ---- 内容窗 → 全屏内容层 ---- */
+    .content-window {
+        width: 100%;
+        height: 100dvh;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .window-header {
+        border-radius: 0;
+        height: 34px;
+        min-height: 34px;
+        max-height: 34px;
+        padding-top: env(safe-area-inset-top);
+    }
+
+    .content-area {
+        border-radius: 0;
+    }
+
+    .content-header {
+        padding: 12px 16px 10px;
+    }
+
+    .content-title {
+        font-size: 16px;
+    }
+
+    /* #main-content 成为真正的滚动容器（桌面端由外层或页面负责） */
+    #main-content {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        padding: 14px 16px calc(40px + env(safe-area-inset-bottom));
+    }
+
+    /* ---- 顶部导航栏（JS 自动注入，仅竖屏可见）---- */
+    .nav-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+        height: 46px;
+        padding: 0 10px;
+        background: var(--steel-2);
+        border-bottom: 1px solid var(--line);
+    }
+
+    .nav-toggle {
+        width: 40px;
+        height: 34px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        border: none;
+        border-radius: var(--radius-sm);
+        color: var(--ink-dim);
+        cursor: pointer;
+    }
+
+    .nav-toggle:active {
+        background: var(--haze-2);
+        color: var(--ink);
+    }
+
+    .nav-toggle svg {
+        width: 18px;
+        height: 14px;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        fill: none;
+    }
+
+    .nav-crumb {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+        color: var(--ink-faint);
+        letter-spacing: 0.6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nav-crumb b {
+        color: var(--accent);
+        font-weight: 500;
+    }
+
+    /* ---- 左下浮动「目录」按钮：拇指可调，不依赖左上角 ---- */
+    html.touch-device .nav-fab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        position: fixed;
+        left: calc(14px + env(safe-area-inset-left));
+        bottom: calc(18px + env(safe-area-inset-bottom));
+        z-index: 70;
+        height: 44px;
+        padding: 0 16px;
+        font-family: var(--font);
+        font-size: 13px;
+        letter-spacing: 1px;
+        color: var(--ink);
+        background: rgba(27, 36, 51, 0.92);
+        border: 1px solid var(--line-strong);
+        border-radius: 22px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(6px);
+        cursor: pointer;
+        transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    html.touch-device .nav-fab svg {
+        width: 16px;
+        height: 12px;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        fill: none;
+    }
+
+    html.touch-device .nav-toggle-txt {
+        font-size: 12px;
+        letter-spacing: 1px;
+    }
+
+    /* 抽屉打开时，导航栏与浮动按钮随内容层一起退场 */
+    .windows-container.nav-open .nav-bar {
+        pointer-events: none;
+    }
+
+    /* 遮罩：挂在抽屉内，层级天然低于抽屉内容 */
+    .directory-window .nav-scrim {
+        position: absolute;
+        top: 0;
+        left: 100%;
+        width: 100vw;
+        height: 100%;
+        background: rgba(10, 14, 23, 0.6);
+        opacity: 0;
+        visibility: hidden;
+        transition:
+            opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0.46s;
+    }
+
+    .windows-container.nav-open .directory-window .nav-scrim {
+        opacity: 1;
+        visibility: visible;
+        transition:
+            opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+            visibility 0s linear 0s;
+    }
+}
+
+/* 横屏 / 桌面：导航栏、浮动按钮与遮罩不出现（仅非抽屉形态） */
+/* 横屏并排：不再强行隐藏导航件——JS 会让触摸标题 / 左缘右滑拉出目录覆盖层，
+   此时 html 会带上 nav-overlay，遮罩与关闭入口才生效 */
+@media (orientation: landscape) {
+
+    html:not(.layout-drawer):not(.nav-overlay) .nav-bar,
+    html:not(.layout-drawer):not(.nav-overlay) .nav-scrim,
+    html:not(.layout-drawer):not(.nav-overlay) .nav-fab {
+        display: none !important;
+    }
+}
+
+/* 常态：按钮隐藏，避免 JS 未就绪或 CSS 媒体查询不支持时闪出 */
+html:not(.drawer-ready) .nav-bar,
+html:not(.drawer-ready) .nav-fab,
+html:not(.drawer-ready) .nav-scrim {
+    display: none !important;
+}
+
+
+html.touch-device body.nav-open .nav-fab {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(-12px, 0, 0);
+}
+
+/* 横屏并排下的目录覆盖层：目录浮到内容之上，而不是把布局改成抽屉 */
+html.nav-overlay .windows-container {
+    position: relative;
+}
+
+html.nav-overlay .directory-window {
+    transform: translate3d(0, 0, 0) !important;
+    visibility: visible !important;
+    box-shadow: 0 0 0 1px var(--line), 24px 0 70px rgba(0, 0, 0, 0.6);
+}
+
+html.nav-overlay .directory-window .nav-scrim {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s ease, visibility 0s linear 0s;
+}
+
+/* 手机横屏且太矮：并排窗口压缩头部，给内容让位 */
+html.touch-device.layout-side .windows-container {
+    height: 92vh;
+}
+
+/* 极矮的横屏手机：提示旋转 */
+@media (orientation: landscape) and (max-height: 430px) {
+    .windows-container {
+        transform: none !important;
+        filter: none !important;
+    }
+}
+
+/* 竖屏 + 减弱动画：抽屉瞬开瞬关，仍保留层级 */
+@media (orientation: portrait) and (prefers-reduced-motion: reduce) {
+
+    .windows-container,
+    .directory-window,
+    .nav-scrim {
+        transition-duration: 0.01ms;
+    }
+
+    .windows-container.nav-open {
+        transform: none;
+        filter: brightness(0.7);
+    }
+}
+
+/* ============================================================
+   【手机目录入口 · 兜底强化层】（追加于文件末尾，覆盖上方规则）
+   左上角悬浮「目录」按钮：只要 html 带 .is-phone 就必定显示，
+   不依赖 orientation 媒体查询 / drawer-ready 等任何前置条件。
+   ============================================================ */
+html.is-phone .nav-fab-top {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    position: fixed !important;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    z-index: 100000 !important;
+    height: 40px;
+    padding: 0 14px 0 11px;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--ink);
+    background: rgba(27, 36, 51, 0.94);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.18s ease, background 0.18s ease;
+}
+
+html.is-phone .nav-fab-top svg {
+    width: 18px;
+    height: 14px;
+    stroke: var(--accent);
+}
+
+html.is-phone .nav-fab-top:active {
+    transform: scale(0.94);
+    background: rgba(59, 91, 219, 0.55);
+}
+
+/* 目录已展开时按钮高亮，提示再点一次可收起 */
+html.is-phone body.nav-open .nav-fab-top,
+html.is-phone.nav-overlay .nav-fab-top {
+    background: var(--blueprint);
+    border-color: var(--accent);
+}
+
+/* 手机：标题区可点，给出指针与轻微按压反馈 */
+html.is-phone .content-header .content-title,
+html.is-phone .content-header .content-subtitle {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html.is-phone .content-header .content-title:active {
+    color: var(--accent);
+}
+
+/* 手机竖屏：顶部导航栏若被注入，给左上角按钮让位（避免重叠） */
+html.is-phone.layout-drawer .nav-bar {
+    padding-left: 64px;
+}
+
+/* ============================================================
+   手机端目录入口 · 竖屏悬浮按钮 + 横屏自动隐藏
+   ------------------------------------------------------------
+   总开关只有一个：html.nav-ready（由 script.js 在确认触摸环境后添加）。
+   不依赖 UA、不依赖 orientation 媒体查询做「能否出现」的判断，
+   因此即使在文件预览 / Quick Look 这类 UA 被裁剪的环境里，
+   按钮也一定能渲染出来。
+   横屏：html.nav-ready:not(.layout-drawer) → 按钮彻底消失，手势仍可用。
+   鼠标：html.input-mouse → 全部不生效，回到桌面逻辑。
+   ============================================================ */
+
+/* 标题区成为触摸目标（仅触摸环境） */
+html.nav-ready .content-area .content-header.title-tap-zone {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: pan-y;
+}
+
+html.nav-ready .content-area .content-header.title-tap-zone .content-title {
+    cursor: pointer;
+}
+
+html.nav-ready .content-area .content-header.title-tap-zone:active .content-title {
+    color: var(--accent);
+}
+
+/* 首次进入的提示脉冲，暗示标题可点 */
+@keyframes titleTapHint {
+    0% {
+        text-shadow: 0 0 0 rgba(139, 176, 255, 0);
+    }
+
+    35% {
+        text-shadow: 0 0 18px rgba(139, 176, 255, 0.85);
+    }
+
+    100% {
+        text-shadow: 0 0 0 rgba(139, 176, 255, 0);
+    }
+}
+
+html.nav-ready .content-title.title-hint {
+    animation: titleTapHint 1.5s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+/* ---- 左上角悬浮「目录」按钮 ---- */
+.nav-fab {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 60;
+    display: none;
+    /* 由 html.nav-ready 打开 */
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 16px 0 13px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: rgba(27, 36, 51, 0.92);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    line-height: 1;
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: background 0.18s ease, border-color 0.18s ease,
+        color 0.18s ease, transform 0.12s ease;
+}
+
+.nav-fab svg {
+    width: 16px;
+    height: 13px;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    fill: none;
+    flex-shrink: 0;
+}
+
+.nav-fab:active {
+    transform: scale(0.95);
+}
+
+.nav-fab.active {
+    background: var(--blueprint);
+    border-color: var(--accent);
+    color: var(--ink);
+}
+
+/* 竖屏触摸：按钮出现 */
+html.nav-ready.layout-drawer .nav-fab {
+    display: flex !important;
+}
+
+/* 横屏：按钮消失（手势仍可唤出目录覆盖层） */
+html.nav-ready:not(.layout-drawer) .nav-fab {
+    display: none !important;
+}
+
+/* 鼠标环境：一律不出现 */
+html.input-mouse .nav-fab,
+html:not(.nav-ready) .nav-fab {
+    display: none !important;
+}
+
+/* 悬浮按钮避让：内容标题左侧留出空间，避免压字 */
+html.nav-ready.layout-drawer .content-area .content-header {
+    padding-left: 68px;
+}
+
+/* ---- 遮罩 ---- */
+.nav-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: rgba(10, 14, 23, 0.62);
+    opacity: 0;
+    visibility: hidden;
+    border-radius: var(--radius-lg);
+    transition: opacity 0.34s ease, visibility 0.34s ease;
+}
+
+body.nav-open .nav-scrim {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* 目录以覆盖层浮出时（横屏），遮罩盖住内容窗口所在层级 */
+html.nav-overlay .windows-container .directory-window {
+    position: relative;
+    z-index: 50;
+}
+
+/* 触摸环境：关掉 hover 残留高亮，避免点完按钮一直亮着 */
+html.nav-ready .file-item:hover,
+html.nav-ready .folder-toggle:hover {
+    background: transparent;
+    color: var(--ink-dim);
+}
+
+html.nav-ready .file-item.active:hover,
+html.nav-ready .folder-toggle.active:hover {
+    background: var(--blueprint-haze);
+    color: var(--ink);
+}
+
+/* 小高度横屏手机上收紧间距，给内容更多空间 */
+@media (orientation: landscape) and (max-height: 500px) {
+    html.nav-ready .windows-container {
+        gap: 10px;
+        height: 90vh;
+    }
+}
+
+/* ============================================================
+   【移动端目录 · 重构覆盖层】（置于文件最末，优先级最高）
+   ------------------------------------------------------------
+   单一总开关：html.mobile-mode（由 script.js 在确认触摸环境后添加）。
+   · 桌面宽屏 / 鼠标环境：无 mobile-mode → 按钮永不显示（修复问题2）。
+   · 手机竖屏：mobile-mode + layout-drawer → 按钮置顶显示，不被遮挡（修复问题1）。
+   · 手机横屏：mobile-mode + layout-side → 按钮隐藏，手势仍可唤出目录覆盖层。
+   ============================================================ */
+
+/* 默认：任何情况下按钮先隐藏，只有 mobile-mode 才放开 */
+.nav-fab-top {
+    display: none !important;
+}
+
+/* 手机：左上角悬浮「目录」按钮 —— 顶层、避开遮挡、适配刘海 */
+html.mobile-mode .nav-fab-top {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    position: fixed !important;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    z-index: 2147483000 !important;
+    height: 42px;
+    padding: 0 15px 0 12px;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--ink);
+    background: rgba(27, 36, 51, 0.96);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: transform 0.16s ease, background 0.16s ease;
+}
+
+html.mobile-mode .nav-fab-top svg {
+    width: 18px;
+    height: 14px;
+    stroke: var(--accent);
+}
+
+html.mobile-mode .nav-fab-top:active {
+    transform: scale(0.94);
+}
+
+html.mobile-mode body.nav-open .nav-fab-top,
+html.mobile-mode.nav-overlay .nav-fab-top {
+    background: var(--blueprint);
+    border-color: var(--accent);
+}
+
+/* 横屏：按钮隐藏（手势仍可用） */
+html.mobile-mode.layout-side .nav-fab-top {
+    display: none !important;
+}
+
+/* 遮罩：仅打开时铺满并可点，关闭时绝不拦截 */
+html.mobile-mode .nav-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: rgba(10, 14, 23, 0.62);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+html.mobile-mode.nav-open .nav-scrim {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* 横屏覆盖层：目录浮于内容之上，可正常点击/滚动 */
+html.mobile-mode.nav-overlay .directory-window {
+    position: relative;
+    z-index: 60;
+}
+
+/* 触摸环境：清掉 hover 残留高亮，避免点完一直亮 */
+html.mobile-mode .file-item:hover,
+html.mobile-mode .folder-toggle:hover {
+    background: transparent;
+    color: var(--ink-dim);
+}
+
+html.mobile-mode .file-item.active:hover,
+html.mobile-mode .folder-toggle.active:hover {
+    background: var(--blueprint-haze);
+    color: var(--ink);
+}
+
+/* 手机：标题区可点反馈 */
+html.mobile-mode .content-header .content-title {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
