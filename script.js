@@ -11,15 +11,25 @@
 // init 块会在这些变量初始化之前运行，触发「Cannot access before initialization」。
 // 包进 DOMContentLoaded 后，当前同步脚本执行完毕、变量全部初始化，
 // 再进入微任务触发 init，可安全引用文件内任意变量与函数。
+const drawerLayout = matchMedia('(orientation: portrait), (max-width: 640px)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const staticView = matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse), (orientation: portrait), (max-width: 640px)');
+
 document.addEventListener('DOMContentLoaded', function () {
     const firstFolder = document.querySelector('.folder-toggle');
-    if (firstFolder) toggleFolder(firstFolder);
+    if (firstFolder && !firstFolder.parentElement.querySelector(':scope > .subfolders.expanded')) {
+        toggleFolder(firstFolder);
+    }
 
     initParallaxEffect();
-    initLightDots();
+    function refreshEffects() {
+        document.getElementById('lightDotsContainer').replaceChildren();
+        if (!staticView.matches) initLightDots();
+    }
+    refreshEffects();
+    staticView.addEventListener('change', refreshEffects);
+    initDrawer();
     initScrollbarFade();
-    initBackgroundParallax();
-    initFI();
 
     const homeItem = document.querySelector('.file-item[data-content="manual"]');
     if (homeItem) selectFile(homeItem);
@@ -34,25 +44,11 @@ function toggleFolder(element) {
 
     const isExpanding = !subfolders.classList.contains('expanded');
 
-    // 无论展开还是收起，先给本层直接子 .file-item 标 --idx
-    const directFiles = subfolders.querySelectorAll(':scope > .file-item');
-    directFiles.forEach((it, i) => it.style.setProperty('--idx', i));
+    subfolders.classList.toggle('expanded', isExpanding);
+    subfolders.inert = !isExpanding;
+    element.setAttribute('aria-expanded', String(isExpanding));
+    arrow?.classList.toggle('expanded', isExpanding);
 
-    if (isExpanding) {
-        subfolders.classList.add('expanded');
-        if (arrow) arrow.classList.add('expanded');
-    } else {
-        // 收起：反序 delay 需要 --total，在移除 .expanded 之前标上去
-        const total = directFiles.length;
-        directFiles.forEach((it, i) => it.style.setProperty('--total', total));
-        if (arrow) arrow.classList.remove('expanded');
-        subfolders.classList.remove('expanded');
-        // 收完清除残留，避免影响下次
-        directFiles.forEach(it => {
-            it.style.removeProperty('--idx');
-            it.style.removeProperty('--total');
-        });
-    }
 }
 
 /* ============================================================
@@ -131,7 +127,7 @@ function killTitleSwap() {
     titleSwap.timers = [];
     titleSwap.curtains.forEach(c => c.parentNode && c.parentNode.removeChild(c));
     titleSwap.curtains = [];
-    titleSwap.finishGuard = 0;
+    titleSwap.finishGuard++;
 }
 
 function selectFile(element) {
@@ -171,12 +167,24 @@ function selectFile(element) {
         const gAttrs = [];
         ['min', 'max', 'chars', 'mode'].forEach(function (a) {
             const v = srcGlitch.getAttribute(a);
-            if (v !== null) gAttrs.push(a + '="' + v + '"');
+            if (v !== null) gAttrs.push(a + '="' + escapeHtml(v).replace(/"/g, "&quot;") + '"');
         });
         if (gText) fileName = gText;
-        titleHTML = '<ascii-glitch' + (gAttrs.length ? ' ' + gAttrs.join(' ') : '') + '>' + gText + '</ascii-glitch>';
+        titleHTML = '<ascii-glitch' + (gAttrs.length ? ' ' + gAttrs.join(' ') : '') + '>' + escapeHtml(gText) + '</ascii-glitch>';
     }
     const titleEl = contentHeader.querySelector('.content-title');
+    if (reducedMotion.matches) {
+        killTitleSwap();
+        titleSwap.bodyEl = contentBody;
+        titleSwap.currentContentId = contentId;
+        titleEl.textContent = fileName;
+        const sub = contentHeader.querySelector('.content-subtitle');
+        sub.textContent = subtitle;
+        sub.classList.add('swap-sub-in');
+        doSwapContent(contentBody, contentId, format);
+        finishTitleAnimation(titleSwap.finishGuard);
+        return;
+    }
     const cs = titleEl ? window.getComputedStyle(titleEl) : null;
     const w1Now = cs
         ? Math.max(1, Math.ceil(measureTextWidth(titleEl.textContent.trim(), {
@@ -227,15 +235,8 @@ function selectFile(element) {
     const swapTimer = setTimeout(() => {
         if (guardToken !== titleSwap.finishGuard) return;
 
-        resetFILines(contentBody);
-        // 内容即将整体替换，先把旧内容里的故障标签销毁，避免定时器在后台泄漏
-        destroyGlitches(contentBody);
+
         doSwapContent(contentBody, contentId, format);
-        prepFI(contentBody);
-
-        // 强制 reflow，让新内容先以 .fi-locked（opacity:0）落盘，再启动标题动画
-        void contentBody.offsetWidth;
-
         runTitleSwap(contentHeader, subtitle, fileName, w1, titleHTML);
     }, 200);
     titleSwap.timers.push(swapTimer);
@@ -318,11 +319,9 @@ function runTitleSwap(contentHeader, subtitle, fileName, w1, titleHTML) {
 
     // ---- 副标题：0.25s 后把文字换成目标的，再淡入 + 向左滑入 16px，历时 0.25s ----
     subtitleEl.classList.remove('swap-sub-in');
-    void subtitleEl.offsetWidth;
     const subTimer = setTimeout(() => {
         if (myToken !== titleSwap.finishGuard) return;
         subtitleEl.textContent = subtitle;
-        void subtitleEl.offsetWidth;
         subtitleEl.classList.add('swap-sub-in');
     }, SUB_IN_DELAY);
     titleSwap.timers.push(subTimer);
@@ -343,7 +342,7 @@ function finishTitleAnimation(token) {
     if (body) {
         body.classList.remove('fi-locked');
         body.classList.add('fi-released');
-        void body.offsetWidth;
+
 
         // 【改】整体进场：不再逐元素 flushFI。
         // 下一帧给容器加 .entered，由 CSS 完成 opacity + transform 过渡。
@@ -392,10 +391,10 @@ function doSwapContent(contentBody, contentId, format) {
             <div class="content-body">
                 <div class="content-section">
                     <h2 class="section-title">[ 未寻找到文件 ]</h2>
-                    <p>未找到与 <code>data-content="${contentId}"</code> 对应的模板。</p>
+                    <p>未找到与 <code>data-content="${escapeHtml(String(contentId))}"</code> 对应的模板。</p>
                     <p>请检查：</p>
                     <ol class="manual-list">
-                        <li>隐藏模板区中是否存在 <code>id="${contentId}-content"</code> 的元素</li>
+                        <li>隐藏模板区中是否存在 <code>id="${escapeHtml(String(contentId))}-content"</code> 的元素</li>
                         <li><code>data-content</code> 是否与模板 id 前缀完全一致（区分大小写）</li>
                         <li>模板是否写在 <code>#other-contents</code> 内部</li>
                     </ol>
@@ -407,78 +406,6 @@ function doSwapContent(contentBody, contentId, format) {
     contentBody.scrollTop = 0;
 }
 
-// ====== 内容进场（容器级整体淡入）======
-// 旧方案是「逐元素 IntersectionObserver + 逐字符 <span> 拆分」：
-//   · 长文件会给几十上百个元素挂观察，回调批量触发卡主线程
-//   · wrapFiChars 把整段文本拆成单个 <span class="fi-char">，DOM 节点数
-//     爆炸，首屏同步 reflow 极重
-//   · flushFI 里对每个元素调 getBoundingClientRect，强制同步布局
-//   · root 指向可滚动容器时，交叉判定区被容器高度截断
-// 新方案：只在 #main-content 这一层挂一个 IntersectionObserver，
-// 内容体整体做 opacity + transform 淡入。滚动过程中内容默认可见，
-// 不再逐行等待回调，长文件切换即时呈现。
-// FI_SELECTORS / fiIO / flushFI / wrapFiChars 保留为兼容空实现，
-// 避免外部引用报错；实际不再被调用。
-let fiIO = null;
-
-const FI_SELECTORS = [];
-
-function initFI() {
-    // 容器级进场不再需要逐元素观察。
-    // 保留一个轻量观察器，仅用于「整块内容体进入视口」时补一次保险：
-    // 若因快速滚动或 reduced-motion 导致 entered 没加上，这里兜底显示。
-    if (!('IntersectionObserver' in window)) return;
-
-    fiIO = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) {
-            if (e.isIntersecting) {
-                const inner = e.target.querySelector('.content-body');
-                if (inner) inner.classList.add('entered');
-                fiIO.unobserve(e.target);
-            }
-        });
-    }, {
-        root: null,
-        rootMargin: '80px 0px 80px 0px',
-        threshold: 0.01,
-    });
-}
-
-function prepFI(container) {
-    // 清掉旧模板残留的逐元素入场标记，避免旧 .fi-in 被克隆继承
-    container.querySelectorAll('.fi-line, .fi-in, .fi-char').forEach(function (el) {
-        el.classList.remove('fi-in', 'fi-line');
-        el.style.removeProperty('--fi');
-    });
-
-    // 新内容默认未进场
-    const inner = container.querySelector('.content-body');
-    if (inner) inner.classList.remove('entered');
-
-    // 交给观察器兜底（主进场仍由 finishTitleAnimation 触发）
-    if (fiIO) fiIO.observe(container);
-}
-
-function flushFI() {
-    // 容器级方案不再逐元素判定，空实现保留接口
-}
-
-// 换内容前清理上一轮的入场标记，保证新内容从「未入场」状态开始，
-// 否则旧 .fi-in 会被克隆节点继承，导致新内容无法重新淡入
-function resetFILines(container) {
-    container.querySelectorAll('.fi-line, .fi-in, .fi-char').forEach(function (el) {
-        el.classList.remove('fi-in', 'fi-line');
-        el.style.removeProperty('--fi');
-    });
-    const inner = container.querySelector('.content-body');
-    if (inner) inner.classList.remove('entered');
-}
-
-// 旧版逐字符拆分：DOM 节点爆炸是长文件首屏卡顿的主因，现已弃用。
-// 保留空函数避免外部引用报错。
-function wrapFiChars() {}
-
-// ====== MD 渲染 ======
 function renderMd(container) {
     const source = container.querySelector('.md-source');
     const preview = container.querySelector('.md-preview');
@@ -570,7 +497,7 @@ function splitTableRow(raw) {
 }
 
 function inlineMd(text) {
-    return text
+    return escapeHtml(text)
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/\*(.+?)\*/g, '<em>$1</em>')
         .replace(/__(.+?)__/g, '<strong>$1</strong>')
@@ -592,6 +519,7 @@ function renderLog(container) {
         const speaker = line.getAttribute('data-speaker') || '';
 
         if (speaker === '系统') {
+            lastSpeaker = null;
             line.classList.add('log-system');
             if (!line.querySelector('.log-system-text')) {
                 line.innerHTML = `<span class="log-system-text">${line.innerHTML}</span>`;
@@ -608,7 +536,6 @@ function renderLog(container) {
         }
 
         if (!line.querySelector('.log-speaker')) {
-            const raw = line.innerHTML.trim();
             line.innerHTML = `<span class="log-speaker">${escapeHtml(speaker)}</span><span class="log-text">${line.innerHTML.trim()}</span>`;
         }
 
@@ -639,7 +566,6 @@ let parallaxRunning = false;
 let parallaxIdleTimer = null;   // 静置计时器：超过 IDLE_RESET_MS 无操作则触发回落
 let parallaxRafId = 0;          // 视差主循环句柄（跟随与回落共用）
 let parallaxMode = 'follow';    // 'follow' = 跟随鼠标；'reset' = 回落回正
-let parallaxActive = false;     // 鼠标是否已进入过窗口（未进入前不启动循环）
 const IDLE_RESET_MS = 5000;     // 鼠标静置多久后开始回落（ms）
 const FOLLOW_LERP = 0.12;       // 跟随缓动系数：越大跟得越紧
 const RESET_LERP = 0.035;       // 回落缓动系数：越小回落越慢、越顺滑
@@ -659,6 +585,7 @@ function initParallaxEffect() {
     };
 
     const onMove = (e) => {
+        if (staticView.matches) return;
         const wasResetting = (parallaxMode === 'reset');
         const fromX = mouseX, fromY = mouseY; // 回落被打断时的实时角度
 
@@ -679,7 +606,6 @@ function initParallaxEffect() {
         }
 
         parallaxMode = 'follow';
-        parallaxActive = true;
         ensureParallaxLoop();
         scheduleIdleReset();
     };
@@ -688,9 +614,7 @@ function initParallaxEffect() {
 
     // 鼠标移出文档 / 窗口失焦：平滑回落（目标归零，由循环缓动过去）
     document.addEventListener('mouseleave', startParallaxReset);
-    document.addEventListener('mouseenter', () => { parallaxActive = true; });
     window.addEventListener('blur', startParallaxReset);
-    window.addEventListener('focus', () => { parallaxActive = true; });
 }
 
 // 计划一次「静置后回落」
@@ -736,7 +660,6 @@ function parallaxLoop() {
             mouseY = 0;
             applyParallax();
             parallaxRafId = 0;
-            if (!parallaxActive) return; // 鼠标已离开：彻底停下，等下次进入
             return;                      // 鼠标在窗口内但静止：停循环，等下次移动
         }
     } else {
@@ -758,7 +681,7 @@ function parallaxLoop() {
 // 统一写入容器倾斜 + 背景网格位移 / 背景位置
 function applyParallax() {
     updateParallax();
-    updateBackgroundParallax();
+
 }
 
 function updateParallax() {
@@ -770,27 +693,11 @@ function updateParallax() {
     }
     if (grid) {
         grid.style.transform =
-            `translate(calc(-100vw + ${mouseX * -140}px), calc(-100vh + ${mouseY * -140}px))`;
+            `translate(${-176 - mouseX * 150}px, ${-176 - mouseY * 150}px)`;
     }
 }
 
 // ====== 背景视差 ======
-let bgParallaxRunning = false;
-
-function initBackgroundParallax() {
-    // 背景网格的位移已由视差主循环 applyParallax() 统一驱动
-    // （回落 / 接管时也保持同步），此处无需再单独监听 mousemove。
-}
-
-function updateBackgroundParallax() {
-    const grid = document.getElementById('backgroundGrid');
-    if (grid) {
-        grid.style.backgroundPosition =
-            `${mouseX * -10}px ${mouseY * -10}px`;
-    }
-}
-
-// ====== 光点 ======
 const DOT_COUNT = 26;
 
 function initLightDots() {
@@ -851,21 +758,6 @@ function initScrollbarFade() {
     });
 }
 
-/* ============================================================
-   <ascii-glitch> 行内信号故障标签
-   ------------------------------------------------------------
-   以下为「标签演示.html」原版实现，行为分毫未改：
-   · 行内元素，继承父级字体/行高/颜色，不破坏排版
-   · 读取原文本，按字符拆成 <span>，每字符独立 setTimeout 递归刷新
-   · 随机替换为可打印 ASCII（33–126），空格不替换
-   · 低概率触发一次性「抽帧」动画：clip-path 横切 + translate/skewX
-     + 红青 text-shadow RGB 分离，steps() 硬切，不做平滑补间
-   · mode="hard"：抽帧概率提升至 22%，并随机启用更强撕裂动画
-   · 标签从 DOM 移除时清空全部定时器
-   · 支持 prefers-reduced-motion
-   追加：destroyGlitches() 供切换文件时主动销毁旧内容里的标签，
-   避免后台递归空耗 CPU。
-   ============================================================ */
 class AsciiGlitch extends HTMLElement {
     static get observedAttributes() {
         return ['min', 'max', 'chars', 'mode'];
@@ -873,7 +765,7 @@ class AsciiGlitch extends HTMLElement {
 
     constructor() {
         super();
-        this._timers = [];
+        this._timers = new Set();
         this._pool = this._buildPool();
     }
 
@@ -900,16 +792,29 @@ class AsciiGlitch extends HTMLElement {
     }
 
     connectedCallback() {
-        if (this._inited) return;
-        this._inited = true;
+        if (this.closest('#other-contents')) return;
+        this._originalText ??= this.textContent;
+        this._visible = !glitchObserver;
+        glitchObserver?.observe(this);
+        this.refresh();
+    }
 
-        const text = this.textContent;
-        // 记录原始文本：故障启动后 textContent 会变成乱码字符，
-        // 内容区标题需要据此复现一个全新的实时故障标签
-        this._originalText = text;
+    disconnectedCallback() {
+        glitchObserver?.unobserve(this);
+        this.stop();
+    }
+
+    stop() {
+        this._timers.forEach(clearTimeout);
+        this._timers.clear();
+        this.textContent = this._originalText ?? this.textContent;
+    }
+
+    refresh() {
+        this.stop();
+        if (!this._visible || reducedMotion.matches || document.hidden) return;
         this.textContent = '';
-
-        for (const ch of text) {
+        for (const ch of this._originalText) {
             const span = document.createElement('span');
             span.textContent = ch;
             this.appendChild(span);
@@ -917,299 +822,113 @@ class AsciiGlitch extends HTMLElement {
         }
     }
 
-    disconnectedCallback() {
-        this._timers.forEach(clearTimeout);
-        this._timers = [];
-    }
-
     attributeChangedCallback(name) {
         if (name === 'chars') this._pool = this._buildPool();
     }
 
     _loop(span) {
-        const tick = () => {
-            span.textContent = this._randChar();
-
-            const chance = this._glitchChance();
-            if (Math.random() < chance) {
-                const hard = this.getAttribute('mode') === 'hard';
-                const cls = hard && Math.random() < 0.5 ? 'tear' : 'flick';
-                span.classList.remove('flick', 'tear');
-                void span.offsetWidth;          // 强制回流以重启动画
-                span.classList.add(cls);
-            }
-
-            const t = setTimeout(() => this._loop(span), this._delay());
-            this._timers.push(t);
-        };
-        tick();
+        span.textContent = this._randChar();
+        if (Math.random() < this._glitchChance()) {
+            const hard = this.getAttribute('mode') === 'hard';
+            span.className = hard && Math.random() < 0.5 ? 'tear' : 'flick';
+            span.onanimationend = () => { span.className = ''; };
+        }
+        const timer = setTimeout(() => {
+            this._timers.delete(timer);
+            this._loop(span);
+        }, Math.max(32, this._delay() || 90));
+        this._timers.add(timer);
     }
 }
 
-customElements.define('ascii-glitch', AsciiGlitch);
-
-// 销毁指定范围内所有故障标签的定时器，用于内容切换前的清理
-function destroyGlitches(root) {
-    if (!root) return;
-    root.querySelectorAll('ascii-glitch').forEach(el => {
-        if (typeof el.disconnectedCallback === 'function') {
-            el.disconnectedCallback();
-        }
+const glitchObserver = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+        if (!target.isConnected || target._visible === isIntersecting) continue;
+        target._visible = isIntersecting;
+        target.refresh();
+    }
+});
+function refreshGlitches() {
+    document.querySelectorAll('ascii-glitch').forEach(el => {
+        if (el._visible) el.refresh();
     });
 }
+document.addEventListener('visibilitychange', refreshGlitches);
+reducedMotion.addEventListener('change', refreshGlitches);
+customElements.define('ascii-glitch', AsciiGlitch);
 
-
-
-/* ============================================================
-   移动端目录交互（重构版 · 不改动以上任何原有功能）
-   ------------------------------------------------------------
-   修复要点（对应两个问题）：
-   【问题1】手机竖屏目录按钮被遮挡 / 横屏不能点击滑动
-     - 按钮 z-index 提到顶层，避开视差层与窗口标题栏遮挡；
-     - 横屏同样进入 mobile-mode，只是布局为并排 + 手势唤出覆盖层，
-       手势与点击在横屏下同样生效；遮罩只在打开时出现，不拦截点击。
-   【问题2】电脑宽屏出现目录按钮
-     - 单一总开关 html.mobile-mode；触屏笔记本（宽屏 + 精细指针）
-       判为桌面，绝不进入移动模式；
-     - 一旦检测到真实鼠标事件，彻底清除移动模式的所有类与注入元素。
-   判定策略：不依赖机型 UA，靠「输入能力 + 视口 + 真实事件」三重判定。
-   ============================================================ */
-(function initMobileNav() {
-    var html = document.documentElement;
-    var VC = function () { return document.querySelector('.windows-container'); };
-    var DIR = function () { return document.querySelector('.directory-window'); };
-    var HEADER = function () { return document.querySelector('.content-header'); };
-
-    var mode = 'unknown';   // 'touch' | 'mouse' | 'unknown'
-    var mobileOn = false;
-
-    function isCoarse() {
-        return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    }
-    function hasTouchCapability() {
-        return ('ontouchstart' in window) ||
-            (navigator.maxTouchPoints > 0) ||
-            (navigator.msMaxTouchPoints > 0) ||
-            isCoarse();
-    }
-    function isPortrait() {
-        return window.innerHeight >= window.innerWidth;
-    }
-    // 是否应进入移动模式：有触摸能力，且不是「宽屏 + 精细指针」的桌面
-    function shouldBeMobile() {
-        if (mode === 'mouse') return false;
-        if (!hasTouchCapability()) return false;
-        var wideFine = window.innerWidth >= 1100 && !isCoarse();
-        if (wideFine) return false;
-        return true;
-    }
-
-    /* ---------- 进入 / 退出移动模式 ---------- */
-    function enterMobile() {
-        if (mobileOn) { applyLayout(); ensureUI(); return; }
-        mobileOn = true;
-        html.classList.add('mobile-mode', 'touch-device');
-        applyLayout();
-        ensureUI();
-    }
-    function exitMobile() {
-        mobileOn = false;
-        // 彻底清除移动模式痕迹，回到纯桌面逻辑（修复问题2）
-        html.classList.remove(
-            'mobile-mode', 'is-phone', 'layout-drawer', 'layout-side',
-            'nav-overlay', 'drawer-ready', 'nav-ready', 'touch-device',
-            'device-phone', 'nav-open'
-        );
-        document.body.classList.remove('nav-open');
-        var b = document.querySelector('.nav-fab-top'); if (b && b.parentNode) b.parentNode.removeChild(b);
-        var s = document.querySelector('.nav-scrim'); if (s && s.parentNode) s.parentNode.removeChild(s);
-        var vc = VC(); if (vc) vc.classList.remove('nav-open');
-    }
-    function applyLayout() {
-        if (!mobileOn) return;
-        if (isPortrait()) {
-            html.classList.add('layout-drawer', 'is-phone');
-            html.classList.remove('layout-side', 'nav-overlay');
-        } else {
-            // 横屏：并排 + 覆盖层，按钮隐藏，手势仍可唤出目录
-            html.classList.add('layout-side');
-            html.classList.remove('layout-drawer', 'is-phone');
+function initDrawer() {
+    const frame = document.querySelector('.windows-container');
+    const content = frame.querySelector('.content-window');
+    const directory = frame.querySelector('.directory-window');
+    directory.querySelectorAll('.folder-toggle, .file-item').forEach(item => {
+        if (!item.matches('button, a[href]')) {
+            item.tabIndex = 0;
+            item.setAttribute('role', 'button');
         }
-    }
-
-    /* ---------- 抽屉开合 ---------- */
-    function drawerActive() {
-        var vc = VC();
-        return !!vc && vc.classList.contains('nav-open');
-    }
-    function openDrawer() {
-        var vc = VC(); if (!vc) return;
-        vc.classList.add('nav-open');
-        html.classList.add('nav-open');
-        document.body.classList.add('nav-open');
-        // 横屏用覆盖层形态，让目录浮在内容之上
-        if (!isPortrait()) html.classList.add('nav-overlay');
-    }
-    function closeDrawer() {
-        var vc = VC(); if (!vc) return;
-        vc.classList.remove('nav-open');
-        html.classList.remove('nav-open', 'nav-overlay');
-        document.body.classList.remove('nav-open');
-    }
-    function toggleDrawer() { drawerActive() ? closeDrawer() : openDrawer(); }
-
-    /* ---------- 注入 UI（左上角按钮 + 遮罩） ---------- */
-    function ensureUI() {
-        if (!VC()) return;
-        if (!document.querySelector('.nav-fab-top')) {
-            var btn = document.createElement('button');
-            btn.className = 'nav-fab-top';
-            btn.type = 'button';
-            btn.setAttribute('aria-label', '打开目录');
-            btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="14" aria-hidden="true">' +
-                '<path fill="currentColor" d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2z"/></path></svg>' +
-                '<span>目录</span>';
-            btn.addEventListener('click', function (e) { e.stopPropagation(); toggleDrawer(); });
-            document.body.appendChild(btn);
+        if (item.matches('.folder-toggle')) {
+            const list = item.parentElement.querySelector(':scope > .subfolders');
+            if (!list) return;
+            list.inert = !list.classList.contains('expanded');
+            item.setAttribute('aria-expanded', String(!list.inert));
         }
-        var dir = DIR();
-        if (dir && !dir.querySelector('.nav-scrim')) {
-            var scrim = document.createElement('div');
-            scrim.className = 'nav-scrim';
-            scrim.addEventListener('click', closeDrawer);
-            dir.appendChild(scrim);
+    });
+    directory.addEventListener('keydown', event => {
+        if (!event.target.matches('[role="button"]:not(button, a[href])')) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            event.target.click();
         }
-    }
+    });
+    const button = document.createElement('button');
+    button.className = 'nav-fab-top';
+    button.type = 'button';
+    button.textContent = '☰ 目录';
+    button.setAttribute('aria-controls', 'directory-scrollbar');
+    document.body.append(button);
+    const shade = document.createElement('div');
+    shade.className = 'nav-scrim';
+    frame.append(shade);
 
-    /* ---------- 手势：点标题 + 边缘滑动（触摸/鼠标通用判定） ---------- */
-    function bindGestures() {
-        var header = HEADER();
-        if (header && !header._navBound) {
-            header._navBound = true;
-            header.addEventListener('click', function () {
-                if (!mobileOn) return;
-                toggleDrawer();
-            });
+    let open = false;
+    function show(next) {
+        open = drawerLayout.matches && next;
+        frame.classList.toggle('nav-open', open);
+        directory.inert = drawerLayout.matches && !open;
+        content.inert = open;
+        button.setAttribute('aria-expanded', String(open));
+    }
+    show(false);
+    drawerLayout.addEventListener('change', () => show(false));
+    button.onclick = () => show(!open);
+    shade.onclick = () => show(false);
+    content.querySelector('.content-header').addEventListener('click', () => show(true));
+    directory.addEventListener('click', event => {
+        if (open && event.target.closest('.file-item')) {
+            show(false);
+            button.focus({ preventScroll: true });
         }
-
-        var EDGE = 30, MIN_DX = 60, VEL = 0.3;
-        var startX = 0, startY = 0, startT = 0, fromEdge = false, tracking = false, usingTouch = true;
-
-        function down(x, y, touch) {
-            if (!mobileOn) return;
-            startX = x; startY = y; startT = Date.now();
-            fromEdge = x <= EDGE; tracking = true; usingTouch = touch;
+    });
+    document.addEventListener('keydown', event => {
+        if (open && event.key === 'Escape') {
+            show(false);
+            button.focus();
         }
-        function move(x, y, cancelable, prevent) {
-            if (!mobileOn || !tracking) return;
-            var dx = x - startX, dy = y - startY;
-            if (Math.abs(dy) > Math.abs(dx)) { tracking = false; return; }
-            if (fromEdge && dx > 20 && !drawerActive()) {
-                openDrawer(); tracking = false;
-                if (cancelable && prevent) prevent();
-                return;
-            }
-            if (drawerActive() && dx < -20) { closeDrawer(); tracking = false; }
-        }
-        function up(x) {
-            if (!mobileOn || !tracking) return;
-            var dx = x - startX, dt = Date.now() - startT;
-            var vel = dt > 0 ? Math.abs(dx) / dt : 0;
-            if (dx > MIN_DX && vel > VEL && !drawerActive()) openDrawer();
-            else if (dx < -MIN_DX && vel > VEL && drawerActive()) closeDrawer();
-            tracking = false;
-        }
+    });
 
-        // 触摸
-        document.addEventListener('touchstart', function (e) {
-            var t = e.touches[0]; down(t.clientX, t.clientY, true);
-        }, { passive: true });
-        document.addEventListener('touchmove', function (e) {
-            var t = e.touches[0];
-            move(t.clientX, t.clientY, e.cancelable, function () { e.preventDefault(); });
-        }, { passive: false });
-        document.addEventListener('touchend', function (e) {
-            up(e.changedTouches[0].clientX);
-        }, { passive: true });
-
-        // 鼠标（桌面宽屏不进移动模式，这里主要服务于窄窗触摸混合场景）
-        document.addEventListener('mousedown', function (e) { down(e.clientX, e.clientY, false); });
-        document.addEventListener('mouseup', function (e) { up(e.clientX); });
-    }
-
-    /* ---------- 键盘 / 返回键 ---------- */
-    function bindKeys() {
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && drawerActive()) closeDrawer();
-        });
-        window.addEventListener('popstate', function () {
-            if (drawerActive()) { closeDrawer(); history.pushState(null, '', location.href); }
-        });
-        if (history.pushState) history.pushState(null, '', location.href);
-    }
-
-    /* ---------- 选中文件后自动收起（仅竖屏） ---------- */
-    function bindAutoClose() {
-        document.addEventListener('click', function (e) {
-            var item = e.target.closest && e.target.closest('.file-item');
-            if (item && mobileOn && isPortrait()) {
-                setTimeout(closeDrawer, 60);
-            }
-        });
-    }
-
-    /* ---------- 启动流程 ---------- */
-    function decide() {
-        if (shouldBeMobile()) enterMobile();
-        else exitMobile();
-    }
-
-    function boot() {
-        bindGestures(); bindKeys(); bindAutoClose();
-
-        // 初始判定
-        decide();
-
-        // 真实输入事件锁定（触摸 -> 移动；鼠标 -> 桌面并彻底清理）
-        window.addEventListener('touchstart', function () {
-            mode = 'touch'; decide();
-        }, { once: false, passive: true });
-        window.addEventListener('pointerdown', function (e) {
-            if (e.pointerType === 'touch') { mode = 'touch'; decide(); }
-            else if (e.pointerType === 'mouse') { mode = 'mouse'; exitMobile(); }
-        }, { passive: true });
-        window.addEventListener('mousemove', function (e) {
-            // 过滤触摸设备合成的假 mouse 事件
-            if (e.detail === 0 && hasTouchCapability()) return;
-            mode = 'mouse'; exitMobile();
-        }, { once: true, passive: true });
-
-        // 兜底：确保入口一定出现
-        setTimeout(function () { if (mode === 'unknown') decide(); }, 400);
-        setTimeout(function () { decide(); }, 1200);
-
-        // 方向 / 尺寸变化
-        var rt;
-        window.addEventListener('resize', function () {
-            clearTimeout(rt);
-            rt = setTimeout(function () {
-                if (mode === 'mouse') { exitMobile(); return; }
-                decide();
-                if (!isPortrait()) closeDrawer();
-            }, 160);
-        });
-        window.addEventListener('orientationchange', function () {
-            setTimeout(function () {
-                if (mode === 'mouse') return;
-                applyLayout(); closeDrawer();
-            }, 220);
-        });
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', boot);
-    } else {
-        boot();
-    }
-})();
-
+    let start;
+    document.addEventListener('touchstart', event => {
+        const point = event.touches[0];
+        start = drawerLayout.matches && event.touches.length === 1 &&
+            (open || point.clientX <= 30) ? point : null;
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => { start = null; });
+    document.addEventListener('touchend', event => {
+        if (!start) return;
+        const point = event.changedTouches[0];
+        const dx = point.clientX - start.clientX;
+        const dy = point.clientY - start.clientY;
+        start = null;
+        if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.5)) show(dx > 0);
+    }, { passive: true });
+}
