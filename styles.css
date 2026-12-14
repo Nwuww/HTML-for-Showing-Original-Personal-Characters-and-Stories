@@ -1763,7 +1763,7 @@ html {
     .windows-container { max-width: none; }
     .window-controls { display: none; }
     .content-header { padding-block: 10px 8px; }
-    .content-header .content-title { display: block; width: fit-content; }
+    .content-header .content-title { display: block; width: 100%; }
     .content-header .content-subtitle { margin: 0; line-height: 1.5; }
     .credit-toggle {
         display: grid;
