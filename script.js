@@ -11,9 +11,10 @@
 // init 块会在这些变量初始化之前运行，触发「Cannot access before initialization」。
 // 包进 DOMContentLoaded 后，当前同步脚本执行完毕、变量全部初始化，
 // 再进入微任务触发 init，可安全引用文件内任意变量与函数。
-const drawerLayout = matchMedia('(orientation: portrait), (max-width: 640px)');
+const drawerLayout = matchMedia('(orientation: portrait)');
+const phoneLandscape = matchMedia('(orientation: landscape) and (max-height: 500px), (orientation: landscape) and (max-width: 640px), (orientation: landscape) and (pointer: coarse) and (max-width: 1100px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const staticView = matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse), (orientation: portrait), (max-width: 640px)');
+const staticView = matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse), (orientation: portrait), (max-width: 640px), (max-height: 500px)');
 
 document.addEventListener('DOMContentLoaded', function () {
     const firstFolder = document.querySelector('.folder-toggle');
@@ -29,9 +30,17 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshEffects();
     staticView.addEventListener('change', refreshEffects);
     initDrawer();
+    initLandscapeReader();
+    const toggle = document.querySelector('.credit-toggle');
+    const credit = document.getElementById('credit');
+    toggle.addEventListener('click', () => {
+        const collapsed = credit.classList.toggle('credit-collapsed');
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+    });
     initScrollbarFade();
 
-    const homeItem = document.querySelector('.file-item[data-content="manual"]');
+    const homeItem = document.querySelector('#directory-scrollbar .file-item[data-content="manual"]') ||
+        document.querySelector('#directory-scrollbar .file-item');
     if (homeItem) selectFile(homeItem);
 });
 
@@ -140,8 +149,8 @@ function selectFile(element) {
         return;
     }
 
-    document.querySelectorAll('.file-item').forEach(i => i.classList.remove('active'));
-    document.querySelectorAll('.folder-toggle').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('#directory-scrollbar .file-item.active').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('#directory-scrollbar .folder-toggle.active').forEach(i => i.classList.remove('active'));
 
     element.classList.add('active');
     const parentFolder = element.closest('.folder-item')?.querySelector('.folder-toggle');
@@ -360,6 +369,7 @@ function finishTitleAnimation(token) {
 function doSwapContent(contentBody, contentId, format) {
     const template = document.getElementById(`${contentId}-content`);
 
+    contentBody.classList.toggle('has-log', !!template?.querySelector('.log-container'));
     if (template) {
         const clone = template.cloneNode(true);
         clone.style.display = '';
@@ -384,6 +394,11 @@ function doSwapContent(contentBody, contentId, format) {
         const wrap = document.createElement('div');
         wrap.className = 'content-body';
         wrap.appendChild(clone);
+        // 横屏手机把版权放在正文末尾，不占用固定阅读高度。
+        const note = document.createElement('p');
+        note.className = 'end-credit';
+        note.textContent = document.getElementById('credit').textContent;
+        wrap.appendChild(note);
         contentBody.appendChild(wrap);
     } else {
         // 未找到模板时同样包一层，保证进场动画一致
@@ -511,44 +526,40 @@ function escapeHtml(s) {
 
 // ====== LOG 渲染 ======
 function renderLog(container) {
-    const lines = container.querySelectorAll('.log-line');
     let lastSpeaker = null;
     let bgToggle = 0;
-
-    lines.forEach(line => {
-        const speaker = line.getAttribute('data-speaker') || '';
-
-        if (speaker === '系统') {
-            lastSpeaker = null;
-            line.classList.add('log-system');
-            if (!line.querySelector('.log-system-text')) {
-                line.innerHTML = `<span class="log-system-text">${line.innerHTML}</span>`;
-            }
-            return;
-        }
-
-        // 【修复】遇到 .log-sys 分隔行（或 data-speaker="系统"）时，系统行自身不交替，
-        // 也不占用交替节拍：清空 lastSpeaker，使分隔行之后的首条对白必定换色，
-        // 避免同一说话人跨分隔行时颜色被并成一片。
+    for (const line of container.querySelectorAll('.log-container > :is(.log-line, .log-sys)')) {
+        const speaker = line.dataset.speaker || '';
         if (line.classList.contains('log-sys') || line.classList.contains('log-system')) {
             lastSpeaker = null;
-            return;
+            continue;
         }
-
+        if (speaker === '系统') {
+            line.classList.add('log-system');
+            if (!line.querySelector('.log-system-text')) {
+                const text = document.createElement('span');
+                text.className = 'log-system-text';
+                text.append(...line.childNodes);
+                line.append(text);
+            }
+            lastSpeaker = null;
+            continue;
+        }
+        // 部分章节已写好发言人与台词，其他章节保留原始行内样式和节点。
         if (!line.querySelector('.log-speaker')) {
-            line.innerHTML = `<span class="log-speaker">${escapeHtml(speaker)}</span><span class="log-text">${line.innerHTML.trim()}</span>`;
+            const name = document.createElement('span');
+            name.className = 'log-speaker';
+            name.textContent = speaker;
+            const text = document.createElement('span');
+            text.className = 'log-text';
+            text.append(...line.childNodes);
+            line.append(name, text);
         }
-
-        if (speaker !== lastSpeaker) {
-            bgToggle = 1 - bgToggle;
-            lastSpeaker = speaker;
-        }
-        line.classList.add(`log-bg-${bgToggle}`);
-    });
-
-    container.querySelectorAll('.log-line').forEach((line, idx) => {
-        line.style.setProperty('--li', idx);
-    });
+        if (!speaker.replace(/\u200b/g, '').trim()) line.classList.add('log-anonymous');
+        if (speaker !== lastSpeaker) bgToggle = 1 - bgToggle;
+        lastSpeaker = speaker;
+        line.classList.add('log-bg-' + bgToggle);
+    }
 }
 
 // ====== 鼠标视差 ======
@@ -919,16 +930,97 @@ function initDrawer() {
     let start;
     document.addEventListener('touchstart', event => {
         const point = event.touches[0];
-        start = drawerLayout.matches && event.touches.length === 1 &&
+        start = drawerLayout.matches && (window.visualViewport?.scale ?? 1) <= 1.01 && event.touches.length === 1 &&
             (open || point.clientX <= 30) ? point : null;
     }, { passive: true });
     document.addEventListener('touchcancel', () => { start = null; });
     document.addEventListener('touchend', event => {
-        if (!start) return;
+        if (!start || event.touches.length || window.visualViewport?.scale > 1.01) return;
         const point = event.changedTouches[0];
         const dx = point.clientX - start.clientX;
         const dy = point.clientY - start.clientY;
         start = null;
         if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.5)) show(dx > 0);
     }, { passive: true });
+}
+
+// 手机横屏：仅切换网页内的阅读布局，保留系统缩放和浏览器导航。
+function initLandscapeReader() {
+    const root = document.documentElement;
+    const reader = document.getElementById('main-content');
+    const button = document.querySelector('.reading-toggle');
+    const hint = document.querySelector('.reading-hint');
+    let hintTimer;
+    let press;
+    let explained = false;
+
+    function showReadingOnly(enabled) {
+        if (enabled === root.classList.contains('reading-only')) return;
+        // 改宽度会让前文重新换行，以视口上部的台词或段落为锚点。
+        const before = reader.getBoundingClientRect();
+        const distance = Math.min(32, before.height / 3);
+        const rowAt = y => document.elementFromPoint(before.left + before.width / 2, y)
+            ?.closest('.log-line, .log-sys, p, li, tr, .info-item, pre, h2, h3');
+        const y = before.top + distance;
+        const row = rowAt(y) || rowAt(y + 3);
+        const anchor = reader.contains(row) ? row : null;
+        const box = anchor?.getBoundingClientRect();
+        // 同一条台词可能从三行变成两行，按段内比例定位，避免切换时落到下一条。
+        const fraction = box?.height ? (y - box.top) / box.height : 0;
+        const top = reader.scrollTop;
+        const range = reader.scrollHeight - reader.clientHeight;
+
+        root.classList.toggle('reading-only', enabled);
+        button.setAttribute('aria-pressed', String(enabled));
+        if (top < 2) reader.scrollTop = 0;
+        else if (range - top < 2) reader.scrollTop = reader.scrollHeight;
+        else if (anchor) {
+            const next = anchor.getBoundingClientRect();
+            const newTop = next.top - reader.getBoundingClientRect().top;
+            reader.scrollTop += newTop + fraction * next.height - distance;
+        } else {
+            reader.scrollTop = top / range * (reader.scrollHeight - reader.clientHeight);
+        }
+        clearTimeout(hintTimer);
+        hint.hidden = true;
+        if (enabled && !explained) {
+            explained = true;
+            hint.hidden = false;
+            hintTimer = setTimeout(() => { hint.hidden = true; }, 1800);
+        }
+    }
+
+    function toggle() {
+        if (phoneLandscape.matches) showReadingOnly(!root.classList.contains('reading-only'));
+    }
+    button.addEventListener('click', () => {
+        toggle();
+        reader.focus({ preventScroll: true });
+    });
+    reader.addEventListener('pointerdown', event => {
+        press = phoneLandscape.matches && event.isPrimary && event.button === 0
+            ? { x: event.clientX, y: event.clientY, time: event.timeStamp, top: reader.scrollTop }
+            : null;
+    }, { passive: true });
+    reader.addEventListener('pointercancel', () => { press = null; });
+    reader.addEventListener('click', event => {
+        const start = press;
+        press = null;
+        if (!start || event.defaultPrevented || event.detail > 1 ||
+            event.timeStamp - start.time > 400 || Math.abs(reader.scrollTop - start.top) > 3 ||
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 ||
+            window.visualViewport?.scale > 1.01 || !window.getSelection()?.isCollapsed ||
+            event.target.closest('a,button,input,select,textarea,summary,video,audio,[contenteditable],[role="button"]')) return;
+        toggle();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && root.classList.contains('reading-only')) {
+            showReadingOnly(false);
+            button.focus({ preventScroll: true });
+        }
+    });
+    phoneLandscape.addEventListener('change', () => {
+        press = null;
+        showReadingOnly(false);
+    });
 }

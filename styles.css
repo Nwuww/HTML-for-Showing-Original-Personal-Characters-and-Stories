@@ -1,6 +1,6 @@
 /* ============================================================
    档案终端 · 说明书版
-   布局：横向锁定，左右并排（类 Windows 文件资源管理器）
+   布局：宽屏双栏，窄屏与竖屏采用抽屉目录
    配色：黑色 / 藏青 / 低不透明度浅蓝 / 纯白（深色为主）
    字体：无衬线黑体
    窗口：圆角风格，内容区宽松留白
@@ -660,19 +660,6 @@ body {
     opacity: 1;
 }
 
-/* 锁定态：子元素回到初始位并参与 0.18s 淡出，无 staggered 延迟，
-   保证与内容体同步消失，避免分层。 */
-.content-body.fi-locked .fi-line,
-.content-body.fi-locked .log-line,
-.content-body.fi-locked .content-section {
-    opacity: 0;
-    transform: translateY(12px);
-    transition:
-        opacity 0.18s cubic-bezier(0.25, 0.46, 0.45, 1),
-        transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 1);
-    transition-delay: 0s;
-}
-
 .content-body {
     line-height: 1.85;
     overflow-y: auto;
@@ -1107,23 +1094,6 @@ code {
     text-align: inherit;
 }
 
-/* 沿用 log 行的入场节奏：与 .log-line 共用 --li 编号 */
-.content-body.fi-locked .log-sys {
-    opacity: 0;
-    transform: translateY(12px);
-    transition:
-        opacity 0.18s cubic-bezier(0.25, 0.46, 0.45, 1),
-        transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 1);
-    transition-delay: 0s;
-}
-
-.content-body.fi-released .log-container>.log-sys {
-    transition:
-        opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-    transition-delay: calc(var(--li, 0) * 0.06s);
-}
-
 .log-line.log-system:first-child {
     border-top: none;
 }
@@ -1213,23 +1183,22 @@ code {
    新方案只让 .content-body 一层做 opacity + transform 进场，
    滚动过程中内容默认可见，不再逐行等待回调。
    JS 在标题动画结束后给容器加 .entered 触发过渡。 */
-.content-body {
+#main-content > .content-body {
     opacity: 0;
     transform: translateY(10px);
     transition:
         opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
         transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: opacity, transform;
 }
 
-.content-body.entered {
+#main-content > .content-body.entered {
     opacity: 1;
     transform: translateY(0);
 }
 
 /* 减弱动画偏好：直接显示，不占用过渡帧 */
 @media (prefers-reduced-motion: reduce) {
-    .content-body {
+    #main-content > .content-body {
         opacity: 1;
         transform: none;
         transition: none;
@@ -1256,12 +1225,7 @@ code {
 }
 
 /* 标题动画结束前，LOG 行与字符也不入场 */
-.content-body.fi-released .log-container>.log-line {
-    transition:
-        opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-    transition-delay: calc(var(--li, 0) * 0.06s);
-}
+
 
 .content-body.fi-released .fi-char {
     transition: opacity 0.24s ease;
@@ -1529,7 +1493,7 @@ html { overflow: hidden; }
     .directory-window { transform: none; }
     .content-header { padding: 6px 14px; }
 }
-@media (orientation: portrait), (max-width: 640px) {
+@media (orientation: portrait) {
     body {
         display: block;
         overflow: hidden;
@@ -1540,8 +1504,7 @@ html { overflow: hidden; }
     .parallax-container {
         display: block;
         width: 100%;
-        height: 100vh;
-        height: 100dvh;
+        height: 100%;
         overflow: hidden;
         transform: none !important;
         will-change: auto;
@@ -1551,8 +1514,7 @@ html { overflow: hidden; }
         flex-direction: row;
         position: relative;
         width: 100%;
-        height: 100vh;
-        height: 100dvh;
+        height: 100%;
         max-height: none;
         margin: 0;
         gap: 0;
@@ -1569,8 +1531,7 @@ html { overflow: hidden; }
         --nav-w: min(86vw, 360px);
         width: var(--nav-w);
         flex-basis: var(--nav-w);
-        height: 100vh;
-        height: 100dvh;
+        height: 100%;
         max-height: none;
         border-radius: 0;
         transform: translate3d(-102%, 0, 0);
@@ -1623,8 +1584,7 @@ html { overflow: hidden; }
     /* ---- 内容窗 → 全屏内容层 ---- */
     .content-window {
         width: 100%;
-        height: 100vh;
-        height: 100dvh;
+        height: 100%;
         border-radius: 0;
         box-shadow: none;
     }
@@ -1657,7 +1617,11 @@ html { overflow: hidden; }
         padding: 14px 16px calc(40px + env(safe-area-inset-bottom));
     }
 
-    body { min-height: 0; }
+    body {
+        min-height: 0;
+        height: 100vh;
+        height: 100dvh;
+    }
     .file-item, .folder-toggle { min-height: 44px; overflow-wrap: anywhere; }
     .window-header, .directory-header {
         min-height: 52px;
@@ -1700,4 +1664,326 @@ html { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+
+.download-page {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--accent-haze);
+    color: var(--accent);
+    font-size: 14px;
+    text-decoration: none;
+    touch-action: manipulation;
+}
+
+.download-page:hover,
+.download-page:focus-visible {
+    border-color: var(--accent);
+    background: var(--blueprint-haze);
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+#main-content { min-width: 0; }
+#main-content .info-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.log-text { min-width: 0; }
+@media (orientation: portrait), (max-width: 1100px) {
+    #main-content :is(.manual-table, .md-preview table) {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
+    }
+}
+@media (orientation: portrait) {
+    .window-header {
+        height: calc(54px + env(safe-area-inset-top));
+        min-height: calc(54px + env(safe-area-inset-top));
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 calc(102px + env(safe-area-inset-left));
+    }
+    .directory-header {
+        min-height: 54px;
+        padding: 10px 12px 10px calc(102px + env(safe-area-inset-left));
+    }
+    .directory-title::after { content: ''; }
+    .nav-fab-top {
+        top: calc(5px + env(safe-area-inset-top));
+        left: max(8px, env(safe-area-inset-left));
+    }
+    .folder-tree, #main-content {
+        touch-action: pan-x pan-y pinch-zoom;
+        overscroll-behavior-y: contain;
+    }
+    #main-content {
+        padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+    }
+}
+
+/* 版权在窗口内占用自己的高度。仅正文滚动，安全区始终留在窗口内部。 */
+.content-area { border-radius: 0; }
+.page-credit, .end-credit {
+    margin: 0;
+    color: rgba(255,255,255,.62);
+    font: 11px/1.5 var(--font);
+    letter-spacing: .3px;
+    text-align: right;
+}
+.page-credit {
+    flex: none;
+    padding: 5px 14px;
+    background: var(--steel);
+    border-top: 1px solid var(--line);
+}
+.credit-toggle, .end-credit { display: none; }
+
+@media (orientation: portrait) {
+    /* 按替代文字的实际宽度预留空间，避免遮挡标签跨行覆盖相邻内容。 */
+    .obfuscate-text[data-text] {
+        display: inline-block;
+        max-width: 100%;
+        font-size: 0;
+    }
+    .obfuscate-text[data-text]::after {
+        display: inline-block;
+        position: static;
+        max-width: 100%;
+        font-size: 14px;
+        line-height: 1.4;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .windows-container { max-width: none; }
+    .window-controls { display: none; }
+    .content-header { padding-block: 10px 8px; }
+    .content-header .content-title { display: block; width: fit-content; }
+    .content-header .content-subtitle { margin: 0; line-height: 1.5; }
+    .credit-toggle {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-inline-end: 4px;
+        border: none;
+        border-radius: var(--radius-md);
+        color: var(--ink-dim);
+        background: transparent;
+        cursor: pointer;
+    }
+    .credit-toggle[aria-expanded="true"] { color: var(--accent); }
+    .credit-toggle:active { background: var(--haze); }
+    .content-window { padding-bottom: env(safe-area-inset-bottom); }
+    .page-credit {
+        padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
+        text-align: center;
+        letter-spacing: 0;
+    }
+    .page-credit.credit-collapsed { display: none; }
+    #main-content { padding-block: 8px 16px; }
+    #main-content.has-log {
+        padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+    }
+    .has-log .content-section:first-child { padding-top: 0; }
+    .has-log .content-section:last-child { margin-bottom: 0; }
+    .log-container { padding: 3px; }
+    .log-container :is(.log-sys, .log-system) { padding: 9px 8px; }
+    .log-line.log-anonymous .log-speaker { display: none; }
+    .log-line:not(.log-system) {
+        padding: 9px 7px;
+        overflow-wrap: anywhere;
+    }
+
+    /* B · 人名置顶。无署名命令行不预留人名高度。 */
+    .log-line:not(.log-system) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 2px;
+        font-size: 15px;
+        line-height: 1.7;
+    }
+    .log-speaker { width: auto; line-height: 1.5; }
+    .log-text { flex: none; }
+}
+
+/* 桌面 C：窗口随视口扩展，正文的行长随内容类型调整。 */
+@media (orientation: landscape) and (min-height: 501px) and (min-width: 1101px), (orientation: landscape) and (min-height: 501px) and (min-width: 641px) and (pointer: fine) {
+    body {
+        --reading-size: clamp(15px, calc(12px + .27vw), 20px);
+        --space: clamp(18px, 2vw, 48px);
+        --side: clamp(240px, 17vw, 380px);
+    }
+    body, .windows-container { perspective: max(1400px, 135vw); }
+    .windows-container {
+        width: clamp(88vw, calc(98vw - 100px), 94vw);
+        height: 90vh;
+        height: 90dvh;
+        max-width: none;
+        max-height: none;
+        gap: clamp(12px, 1vw, 24px);
+    }
+    .directory-window { flex-basis: var(--side); width: var(--side); }
+    .directory-title, .file-item, .folder-name { font-size: clamp(13px, .88vw, 17px); }
+    .file-item { padding-left: clamp(10px, 1vw, 24px); overflow-wrap: anywhere; }
+    .file-item > span { min-width: 0; }
+    .subfolders { margin-left: clamp(10px, .8vw, 20px); padding-left: 6px; }
+    .content-title { font-size: calc(var(--reading-size) * 1.15); }
+    .content-subtitle { font-size: calc(var(--reading-size) * .8); margin: 0; }
+    .content-header, #main-content { padding-inline: var(--space); }
+    #main-content { font-size: var(--reading-size); }
+    #main-content .content-section {
+        max-width: 52em;
+        margin-inline: auto;
+        padding-top: var(--space);
+    }
+    #main-content.has-log .content-section { max-width: 72em; padding-top: 12px; }
+    #main-content .content-section:has(.manual-table, .info-grid, .md-code, .timeline, img, video) {
+        max-width: none;
+    }
+    #main-content :is(p, .manual-list li, .info-value, .timeline-desc, .log-line) { font-size: 1em; }
+    #main-content :is(.section-title, .sub-title) { font-size: 1.12em; }
+    #main-content :is(code, .log-sys, .tip, .log-system-text) { font-size: .9em; }
+    #main-content :is(.manual-table, .warning-box) { font-size: .96em; }
+    #main-content .log-speaker { font-size: .95em; width: 6.5em; }
+    #main-content .log-anonymous .log-speaker { display: none; }
+    #main-content .log-line { padding: .58em 1em; gap: 1em; }
+    #main-content .info-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21em), 1fr)); }
+    #main-content .info-label { font-size: .78em; }
+    .window-header { min-height: clamp(30px, 2.1vw, 44px); }
+    .page-credit, .window-title { font-size: clamp(11px, .68vw, 14px); }
+}
+
+/* 普通横屏按 1:5 分配去掉间距后的宽度。阅读模式只保留正文。 */
+.reading-toggle, .reading-hint { display: none; }
+@media (orientation: landscape) and (max-height: 500px), (orientation: landscape) and (max-width: 640px), (orientation: landscape) and (pointer: coarse) and (max-width: 1100px) {
+    body {
+        display: block;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+        perspective: none;
+        padding: max(5px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+                 max(5px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    }
+    .parallax-container {
+        transform: none !important;
+        will-change: auto;
+    }
+    .background-grid, .background-grid-vignette, .light-dots-container { display: none; }
+    .windows-container {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 5fr);
+        grid-template-rows: minmax(0, 1fr);
+        gap: 6px;
+        height: 100%;
+        max-height: none;
+        perspective: none;
+    }
+    .directory-window {
+        width: auto;
+        min-width: 0;
+        transform: none;
+    }
+    .directory-header, .content-header {
+        display: flex;
+        align-items: center;
+        height: 44px;
+        padding: 0 10px;
+    }
+    .directory-title { font-size: 13px; letter-spacing: .5px; }
+    .directory-title::after { content: none; }
+    .directory-icon, .folder-icon-small { display: none; }
+    .folder-tree { min-height: 0; padding: 4px; overscroll-behavior: contain; }
+    .folder-toggle, .file-item {
+        min-height: 40px;
+        padding: 6px;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+    }
+    .folder-name { min-width: 0; font-size: 13px; }
+    .folder-arrow { margin-left: 3px; }
+    .file-item > span { min-width: 0; }
+    .file-icon { margin-right: 6px; }
+    .subfolders { margin-left: 4px; padding-left: 3px; }
+    .subfolders .subfolders { margin-left: 2px; padding-left: 2px; }
+    .window-header, .page-credit { display: none; }
+    .content-header { gap: 10px; padding: 0 4px 0 14px; overflow: hidden; }
+    .content-title, .content-header .content-subtitle {
+        min-width: 0;
+        margin: 0;
+        line-height: 1.4;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+    }
+    .content-title { font-size: 16px; flex-shrink: 0; max-width: 56%; }
+    .content-header .content-subtitle { font-size: 12px; color: rgba(255,255,255,.57); }
+    .reading-toggle {
+        flex: none;
+        margin-left: auto;
+        display: inline-flex;
+        height: 44px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        font: 600 13px var(--font);
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+    .reading-toggle:active { background: var(--accent-haze); }
+    #main-content {
+        padding: 6px 12px 14px;
+        overscroll-behavior-y: contain;
+        overflow-anchor: none;
+    }
+    #main-content.has-log { padding-inline: 7px; }
+    #main-content .content-section:first-child { padding-top: 0; }
+    #main-content .content-section:last-child { margin-bottom: 0; }
+    .log-container { padding: 3px; }
+    .log-line, .log-sys { padding: 7px 9px; }
+    .log-line { gap: 8px; }
+    .log-speaker { width: clamp(60px, 9vw, 82px); }
+    .log-anonymous .log-speaker { display: none; }
+    .end-credit { display: block; text-align: center; padding-top: 10px; margin: 1.5rem 0 0; border-top: 1px solid var(--line); }
+    .reading-only body {
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                 env(safe-area-inset-bottom) env(safe-area-inset-left);
+        background: var(--paper);
+    }
+    .reading-only .windows-container { grid-template-columns: minmax(0, 1fr); }
+    .reading-only .directory-window, .reading-only .content-header { display: none; }
+    .reading-only .content-window { border-radius: 0; box-shadow: none; }
+    .reading-only #main-content { padding: 8px 12px 14px; }
+    .reading-only .reading-hint:not([hidden]) {
+        display: block;
+        position: fixed;
+        left: 50%;
+        bottom: calc(10px + env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        padding: 7px 13px;
+        background: var(--steel-2);
+        color: var(--ink);
+        font-size: 12px;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius-md);
+        pointer-events: none;
+        z-index: 4;
+    }
+}
+@media (orientation: landscape) and (max-width: 720px) {
+    .file-icon { display: none; }
+    .directory-header { padding-inline: 5px; justify-content: center; }
+    .directory-title { font-size: 12px; }
+    .folder-toggle, .file-item { padding-inline: 4px; }
+    .folder-tree { padding-inline: 2px; }
+    .folder-name, .file-item { font-size: 12px; }
 }
