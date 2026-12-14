@@ -246,6 +246,8 @@ body {
 
 /* ====== 文件夹树 ====== */
 .folder-tree {
+    /* 展开时让后续行跟随布局移动，避免浏览器滚动锚定抵消位移。 */
+    overflow-anchor: none;
     list-style: none;
     padding: 14px 10px;
     overflow-y: auto;
@@ -271,8 +273,20 @@ body {
     opacity: 0.25;
 }
 
+/* 第一行始终显示文件夹名，第二行按子目录的实际高度展开。 */
 .folder-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content 0fr;
+    overflow: hidden;
+    overflow: clip;
+    --folder-ease: cubic-bezier(.42, 0, .85, .55);
     margin-bottom: 2px;
+}
+
+.folder-item.is-open {
+    grid-template-rows: max-content 1fr;
+    --folder-ease: cubic-bezier(.15, .45, .58, 1);
 }
 
 .folder-toggle {
@@ -331,11 +345,14 @@ body {
 .folder-arrow {
     font-size: 9px;
     color: var(--ink-faint);
-    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     margin-left: 6px;
 }
 
-.folder-arrow.expanded {
+.folder-tree.has-motion .folder-arrow {
+    transition: transform 320ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.folder-toggle[aria-expanded="true"] .folder-arrow {
     transform: rotate(90deg);
 }
 
@@ -346,20 +363,37 @@ body {
 /* ====== 子文件夹展开 / 收起 ====== */
 .subfolders {
     list-style: none;
+    /* 列表保持自然高度，由外层网格裁切，避免缓动时重复压缩。 */
+    align-self: start;
+    min-height: 0;
     margin-left: 22px;
     margin-top: 0;
-    max-height: 0;
     overflow: hidden;
-    opacity: 0;
     border-left: 1px solid var(--line);
     padding-left: 8px;
     border-radius: 0 0 0 var(--radius-sm);
 }
 
-.subfolders.expanded {
-    max-height: none;
+.subfolders > li {
+    --row-delay: var(--exit-delay, 0ms);
+    opacity: 0;
+    transform: translateX(-8px);
+}
+
+.subfolders.expanded > li {
+    --row-delay: var(--enter-delay, 0ms);
     opacity: 1;
-    transition: opacity 0.25s ease;
+    transform: none;
+}
+
+/* 只在第一次手动开合后启用。嵌套文件夹同时参与父级入场和自身高度过渡。 */
+.folder-tree.has-motion .folder-item,
+.folder-tree.has-motion .subfolders > .file-item {
+    transition:
+        grid-template-rows 320ms var(--folder-ease, ease),
+        opacity 180ms ease var(--row-delay, 0ms),
+        transform 180ms ease-out var(--row-delay, 0ms),
+        background 160ms ease, color 160ms ease;
 }
 
 /* ====== 文件项 ====== */

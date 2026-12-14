@@ -17,11 +17,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const staticView = matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse), (orientation: portrait), (max-width: 640px), (max-height: 500px)');
 
 document.addEventListener('DOMContentLoaded', function () {
-    const firstFolder = document.querySelector('.folder-toggle');
-    if (firstFolder && !firstFolder.parentElement.querySelector(':scope > .subfolders.expanded')) {
-        toggleFolder(firstFolder);
-    }
-
     initParallaxEffect();
     function refreshEffects() {
         document.getElementById('lightDotsContainer').replaceChildren();
@@ -45,19 +40,19 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // ====== 目录 ======
+// 同步目录的展示、键盘访问和读屏状态，不改变下一级已选的展开状态。
+function setFolderOpen(element, list, open) {
+    element.parentElement.classList.toggle('is-open', open);
+    list.classList.toggle('expanded', open);
+    list.inert = !open;
+    element.setAttribute('aria-expanded', String(open));
+}
+
 function toggleFolder(element) {
-    const folderItem = element.parentElement;
-    const subfolders = folderItem.querySelector('.subfolders');
-    const arrow = element.querySelector('.folder-arrow');
-    if (!subfolders) return;
-
-    const isExpanding = !subfolders.classList.contains('expanded');
-
-    subfolders.classList.toggle('expanded', isExpanding);
-    subfolders.inert = !isExpanding;
-    element.setAttribute('aria-expanded', String(isExpanding));
-    arrow?.classList.toggle('expanded', isExpanding);
-
+    const list = element.parentElement.querySelector(':scope > .subfolders');
+    if (!list) return;
+    element.closest('.folder-tree')?.classList.add('has-motion');
+    setFolderOpen(element, list, !list.classList.contains('expanded'));
 }
 
 /* ============================================================
@@ -872,6 +867,7 @@ function initDrawer() {
     const frame = document.querySelector('.windows-container');
     const content = frame.querySelector('.content-window');
     const directory = frame.querySelector('.directory-window');
+    const firstFolder = directory.querySelector('.folder-toggle');
     directory.querySelectorAll('.folder-toggle, .file-item').forEach(item => {
         if (!item.matches('button, a[href]')) {
             item.tabIndex = 0;
@@ -880,8 +876,14 @@ function initDrawer() {
         if (item.matches('.folder-toggle')) {
             const list = item.parentElement.querySelector(':scope > .subfolders');
             if (!list) return;
-            list.inert = !list.classList.contains('expanded');
-            item.setAttribute('aria-expanded', String(!list.inert));
+            setFolderOpen(item, list, item === firstFolder || list.classList.contains('expanded'));
+            // 常规目录逐行间隔 23ms，长目录把所有延迟限制在 140ms 内。
+            const last = list.children.length - 1;
+            const step = Math.min(23, 140 / Math.max(1, last));
+            Array.from(list.children).forEach((row, index) => {
+                row.style.setProperty('--enter-delay', Math.round(index * step) + 'ms');
+                row.style.setProperty('--exit-delay', Math.round((last - index) * step) + 'ms');
+            });
         }
     });
     directory.addEventListener('keydown', event => {
